@@ -5620,11 +5620,8 @@ export {
   buildLegacyListingUploadObjectKey,
   galleryRoutes,
   insertGalleryAsset,
-  legacyListingStorageLimitBytes,
-  legacyListingStorageUsageTotals,
   legacyListingUploadCompleteRecord,
   parseLegacyListingCompleteBody,
   validateLegacyListingUploadGrant,
   validateLegacyListingUploadObjectMetadata,
-  validateLegacyListingUploadQuota,
 };

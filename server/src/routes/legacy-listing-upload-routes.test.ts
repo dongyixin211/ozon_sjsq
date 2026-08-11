@@ -2,13 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildLegacyListingUploadObjectKey,
-  legacyListingStorageLimitBytes,
-  legacyListingStorageUsageTotals,
   parseLegacyListingCompleteBody,
   legacyListingUploadCompleteRecord,
   validateLegacyListingUploadGrant,
   validateLegacyListingUploadObjectMetadata,
-  validateLegacyListingUploadQuota,
 } from "./gallery-routes.js";
 import { publicUrlForObjectKey } from "../storage.js";
 const activeGrant = {
