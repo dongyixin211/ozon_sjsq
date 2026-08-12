@@ -850,9 +850,11 @@ pub fn preflight_materials(
             Ok(report) => issues.push(issue(
                 "info",
                 "源目录",
-                &if request.generate_ai_images
+                &if (request.generate_ai_images
                     && !request.convert_originals
-                    && !request.generate_copy
+                    && !request.generate_copy)
+                    || (request.generate_copy
+                        && request.description_prompt_template.trim().is_empty())
                 {
                     format!("将处理 {} 个 SKU 的首张图片", report.sku_count)
                 } else {
@@ -2178,163 +2180,28 @@ pub fn open_url(url: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn pick_directory() -> Result<String, String> {
-    #[cfg(target_os = "macos")]
-    return pick_with_osascript(r#"POSIX path of (choose folder)"#);
-
-    #[cfg(target_os = "windows")]
-    return pick_with_powershell(
-        r#"
-Add-Type -AssemblyName System.Windows.Forms
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-$dialog.Description = '请选择目录'
-if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-  [Console]::WriteLine($dialog.SelectedPath)
-}
-"#,
-    );
-
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    Err("目录选择功能暂不支持当前系统，请手动输入路径".into())
+    rfd::FileDialog::new()
+        .pick_folder()
+        .map(|path| path.display().to_string())
+        .ok_or_else(|| "已取消目录选择".to_string())
 }
 
 #[tauri::command]
 pub fn pick_file() -> Result<String, String> {
-    #[cfg(target_os = "macos")]
-    return pick_with_osascript(r#"POSIX path of (choose file)"#);
-
-    #[cfg(target_os = "windows")]
-    return pick_with_powershell(
-        r#"
-Add-Type -AssemblyName System.Windows.Forms
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.CheckFileExists = $true
-if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-  [Console]::WriteLine($dialog.FileName)
-}
-"#,
-    );
-
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    Err("文件选择功能暂不支持当前系统，请手动输入路径".into())
+    rfd::FileDialog::new()
+        .pick_file()
+        .map(|path| path.display().to_string())
+        .ok_or_else(|| "已取消文件选择".to_string())
 }
 
 #[tauri::command]
 pub fn pick_image_files() -> Result<Vec<String>, String> {
-    #[cfg(target_os = "windows")]
-    return pick_images_with_powershell();
-
-    #[cfg(target_os = "macos")]
-    return pick_images_with_osascript();
-
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    Err("多图片选择功能暂不支持当前系统，请选择文件夹上传".into())
-}
-
-#[cfg(target_os = "macos")]
-fn pick_with_osascript(script: &str) -> Result<String, String> {
-    let output = std::process::Command::new("osascript")
-        .args(["-e", script])
-        .output()
-        .map_err(|e| format!("无法打开文件对话框: {}", e))?;
-    pick_output_to_path(output)
-}
-
-#[cfg(target_os = "windows")]
-fn pick_with_powershell(script: &str) -> Result<String, String> {
-    let output = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-STA", "-Command", script])
-        .output()
-        .map_err(|e| format!("无法打开文件对话框: {}", e))?;
-    pick_output_to_path(output)
-}
-
-#[cfg(target_os = "windows")]
-fn pick_images_with_powershell() -> Result<Vec<String>, String> {
-    let output = std::process::Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-STA",
-            "-Command",
-            r#"
-Add-Type -AssemblyName System.Windows.Forms
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.CheckFileExists = $true
-$dialog.Multiselect = $true
-$dialog.Filter = '图片文件|*.png;*.jpg;*.jpeg;*.webp|所有文件|*.*'
-if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-  foreach ($file in $dialog.FileNames) {
-    [Console]::WriteLine($file)
-  }
-}
-"#,
-        ])
-        .output()
-        .map_err(|e| format!("无法打开图片选择对话框: {}", e))?;
-    pick_output_to_paths(output)
-}
-
-#[cfg(target_os = "macos")]
-fn pick_images_with_osascript() -> Result<Vec<String>, String> {
-    let output = std::process::Command::new("osascript")
-        .args([
-            "-e",
-            r#"set pickedFiles to choose file of type {"public.png", "public.jpeg", "org.webmproject.webp"} with multiple selections allowed"#,
-            "-e",
-            r#"set output to "" "#,
-            "-e",
-            r#"repeat with pickedFile in pickedFiles"#,
-            "-e",
-            r#"set output to output & POSIX path of pickedFile & linefeed"#,
-            "-e",
-            r#"end repeat"#,
-            "-e",
-            r#"return output"#,
-        ])
-        .output()
-        .map_err(|e| format!("无法打开图片选择对话框: {}", e))?;
-    pick_output_to_paths(output)
-}
-
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-fn pick_output_to_path(output: std::process::Output) -> Result<String, String> {
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        if stderr.is_empty() {
-            return Err("无法打开文件对话框".into());
-        }
-        return Err(format!("无法打开文件对话框: {stderr}"));
-    }
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if path.is_empty() {
-        Err("用户取消了选择".into())
-    } else {
-        Ok(path)
-    }
-}
-
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-fn pick_output_to_paths(output: std::process::Output) -> Result<Vec<String>, String> {
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        if stderr.is_empty() {
-            return Err("无法打开图片选择对话框".into());
-        }
-        return Err(format!("无法打开图片选择对话框: {stderr}"));
-    }
-    let paths = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToString::to_string)
-        .collect::<Vec<_>>();
-    if paths.is_empty() {
-        Err("用户取消了选择".into())
-    } else {
-        Ok(paths)
-    }
+    rfd::FileDialog::new()
+        .add_filter("图片文件", &["png", "jpg", "jpeg", "webp", "bmp"])
+        .pick_files()
+        .map(|paths| paths.into_iter().map(|path| path.display().to_string()).collect())
+        .filter(|paths: &Vec<String>| !paths.is_empty())
+        .ok_or_else(|| "已取消图片选择".to_string())
 }
 
 fn to_string(error: impl std::fmt::Display) -> String {

@@ -34,6 +34,8 @@ const TASK_TABS: Array<{ key: TabKey; label: string; description: string; primar
   { key: "analytics", label: "浏览量与合并", description: "查看商品浏览量，并将同类目商品每 20 个合并为一张商品卡。", primaryAction: "去分析" },
   { key: "api", label: "接口诊断", description: "检查 Ozon 连接和接口原始结果。", primaryAction: "去诊断" },
 ];
+const HIDDEN_TASK_TAB_KEYS: TabKey[] = ["orders", "follow", "analytics", "api"];
+const VISIBLE_TASK_TABS = TASK_TABS.filter((item) => !HIDDEN_TASK_TAB_KEYS.includes(item.key));
 
 interface ActionRow {
   id: number;
@@ -143,7 +145,8 @@ const QUERY_CACHE_MAX_BYTES = 4 * 1024 * 1024;
 const ORDER_DOCUMENTS_DRAFT_KEY = "ozon-sjsq:order-documents-draft:v1";
 const LISTED_UPDATE_DRAFT_KEY = "ozon-sjsq:listed-update-draft:v1";
 const FOLLOW_AUTOMATION_DRAFT_KEY = "ozon-sjsq:follow-automation-draft:v1";
-const PRODUCT_TEMPLATE_SELECTION_KEY = "ozon-sjsq:product-template-selection:v1";
+const PRODUCT_TEMPLATE_SELECTION_PREFIX = "ozon-sjsq:product-template-selection:v2";
+const PRODUCT_TEMPLATE_MIGRATION_PREFIX = "ozon-sjsq:product-template-migration:v1";
 
 function queryCacheKey(shopId: string, name: string) {
   return `${QUERY_CACHE_PREFIX}:${shopId}:${name}`;
@@ -265,17 +268,40 @@ function writeFollowAutomationDraft(draft: FollowAutomationDraft) {
   window.localStorage.setItem(FOLLOW_AUTOMATION_DRAFT_KEY, JSON.stringify(draft));
 }
 
-function readSelectedProductTemplateId() {
-  if (typeof window === "undefined") return "";
-  return window.localStorage.getItem(PRODUCT_TEMPLATE_SELECTION_KEY) ?? "";
+function productTemplateKind(shopId: string) {
+  return shopId ? PRODUCT_TEMPLATE_KIND + ":" + shopId : "";
 }
 
-function writeSelectedProductTemplateId(id: string) {
-  if (typeof window === "undefined") return;
+function productTemplateSelectionKey(shopId: string) {
+  return PRODUCT_TEMPLATE_SELECTION_PREFIX + ":" + shopId;
+}
+
+function productTemplateMigrationKey(shopId: string) {
+  return PRODUCT_TEMPLATE_MIGRATION_PREFIX + ":" + shopId;
+}
+
+function hasMigratedProductTemplates(shopId: string) {
+  if (!shopId || typeof window === "undefined") return false;
+  return window.localStorage.getItem(productTemplateMigrationKey(shopId)) === "done";
+}
+
+function markProductTemplatesMigrated(shopId: string) {
+  if (!shopId || typeof window === "undefined") return;
+  window.localStorage.setItem(productTemplateMigrationKey(shopId), "done");
+}
+
+function readSelectedProductTemplateId(shopId: string) {
+  if (!shopId || typeof window === "undefined") return "";
+  return window.localStorage.getItem(productTemplateSelectionKey(shopId)) ?? "";
+}
+
+function writeSelectedProductTemplateId(shopId: string, id: string) {
+  if (!shopId || typeof window === "undefined") return;
+  const key = productTemplateSelectionKey(shopId);
   if (id) {
-    window.localStorage.setItem(PRODUCT_TEMPLATE_SELECTION_KEY, id);
+    window.localStorage.setItem(key, id);
   } else {
-    window.localStorage.removeItem(PRODUCT_TEMPLATE_SELECTION_KEY);
+    window.localStorage.removeItem(key);
   }
 }
 
@@ -1486,20 +1512,38 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
   };
 
   const loadTemplates = async (autoApplySaved = false) => {
-    const data = await api.listTemplates(PRODUCT_TEMPLATE_KIND);
+    if (!shopId) {
+      setTemplates([]);
+      clearTemplateState();
+      return;
+    }
+    const kind = productTemplateKind(shopId);
+    setTemplates([]);
+    clearTemplateState();
+    let data = await api.listTemplates(kind);
+    if (data.length === 0 && !hasMigratedProductTemplates(shopId)) {
+      const legacyTemplates = await api.listTemplates(PRODUCT_TEMPLATE_KIND);
+      if (legacyTemplates.length > 0) {
+        data = await Promise.all(legacyTemplates.map((template) => api.saveTemplate({
+          kind,
+          name: template.name,
+          payload: template.payload,
+        })));
+      }
+      markProductTemplatesMigrated(shopId);
+    }
     setTemplates(data);
     if (autoApplySaved) {
-      const rememberedId = readSelectedProductTemplateId() || savedUpdateDraft.selectedTemplateId || selectedTemplateId;
+      const rememberedId = readSelectedProductTemplateId(shopId);
       const selected = data.find((template) => template.id === rememberedId)
-        ?? data.find((template) => template.name === savedUpdateDraft.templateName && savedUpdateDraft.templateName)
         ?? (data.length === 1 ? data[0] : undefined);
       if (selected) {
         setSelectedTemplateId(selected.id);
         setTemplateName(selected.name);
-        writeSelectedProductTemplateId(selected.id);
-        applyTemplate(selected.payload, `已自动载入保存模板：${selected.name}`);
+        writeSelectedProductTemplateId(shopId, selected.id);
+        applyTemplate(selected.payload, "已自动载入保存模板：" + selected.name);
       } else {
-        writeSelectedProductTemplateId("");
+        clearTemplateState();
       }
     }
   };
@@ -1532,30 +1576,34 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
   };
 
   const saveCurrentTemplate = async () => {
+    if (!shopId) throw new Error("请先选择店铺");
     const payload = readCurrentTemplatePayload(templateProduct, templateJson);
+    const kind = productTemplateKind(shopId);
+    const name = templateName.trim() || templateOfferId.trim() || "商品导入模板";
+    const selected = templates.find((template) => template.id === selectedTemplateId);
     const saved = await api.saveTemplate({
-      id: selectedTemplateId || undefined,
-      kind: PRODUCT_TEMPLATE_KIND,
-      name: templateName.trim() || templateOfferId.trim() || "商品导入模板",
+      id: selected?.kind === kind && selected.name === name ? selected.id : undefined,
+      kind,
+      name,
       payload,
     });
-    const data = await api.listTemplates(PRODUCT_TEMPLATE_KIND).catch(() => []);
+    const data = await api.listTemplates(kind).catch(() => []);
     const nextTemplates = data.some((template) => template.id === saved.id)
       ? data
       : [saved, ...templates.filter((template) => template.id !== saved.id)];
     setTemplates(nextTemplates);
     setSelectedTemplateId(saved.id);
     setTemplateName(saved.name);
-    applyTemplate(saved.payload, `模板已保存：${saved.name}`);
-    writeSelectedProductTemplateId(saved.id);
+    applyTemplate(saved.payload, "模板已保存：" + saved.name);
+    writeSelectedProductTemplateId(shopId, saved.id);
     setFriendlyTone("info");
-    setFriendlyMessage(`模板已保存：${saved.name}，下次进入会自动载入。`);
-    setTemplateStatus(`模板已保存：${saved.name}`);
+    setFriendlyMessage("模板已保存：" + saved.name + "，下次进入该店铺会自动载入。");
+    setTemplateStatus("模板已保存：" + saved.name);
   };
 
   const selectTemplate = (id: string) => {
     setSelectedTemplateId(id);
-    writeSelectedProductTemplateId(id);
+    writeSelectedProductTemplateId(shopId, id);
     if (!id) {
       clearTemplateState();
       return;
@@ -1569,7 +1617,7 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
   const deleteCurrentTemplate = async () => {
     if (!selectedTemplateId) return;
     await api.deleteTemplate(selectedTemplateId);
-    writeSelectedProductTemplateId("");
+    writeSelectedProductTemplateId(shopId, "");
     setSelectedTemplateId("");
     setTemplateName("");
     await loadTemplates();
@@ -1579,7 +1627,7 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
   };
 
   const clearTemplate = () => {
-    writeSelectedProductTemplateId("");
+    writeSelectedProductTemplateId(shopId, "");
     clearTemplateState();
     setTemplateOfferId("");
   };
@@ -1641,7 +1689,7 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
 
   useEffect(() => {
     loadTemplates(true).catch((error) => setResult(String(error)));
-  }, []);
+  }, [shopId]);
 
   const openShopCenter = (id: string) => {
     setShopId(id);
@@ -2459,7 +2507,7 @@ function TaskNavigation(props: {
 }) {
   return (
     <div className="task-nav shop-function-menu" role="navigation" aria-label="Ozon 任务导航">
-      {TASK_TABS.map((item) => (
+      {VISIBLE_TASK_TABS.map((item) => (
         <button
           key={item.key}
           className={props.activeTab === item.key ? "task-nav-item active" : "task-nav-item"}

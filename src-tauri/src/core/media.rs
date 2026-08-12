@@ -67,7 +67,9 @@ async fn materials_inner(
     {
         anyhow::bail!("3:4 输出目录不能为空");
     }
-    let needs_all_images = request.convert_originals || request.generate_copy;
+    let title_excel_only = request.generate_copy
+        && request.description_prompt_template.trim().is_empty();
+    let needs_all_images = request.convert_originals || (request.generate_copy && !title_excel_only);
     let items = if needs_all_images {
         let mut items = collect_sku_images(&source_root)?;
         if let Some(max_items) = request.max_items.filter(|value| *value > 0) {
@@ -104,8 +106,6 @@ async fn materials_inner(
     };
     let mut converted_success = 0usize;
     let mut converted_failed = 0usize;
-    let title_excel_only =
-        request.generate_copy && request.description_prompt_template.trim().is_empty();
     if request.convert_originals {
         let (success, failed) = convert_originals_batch(
             jobs,
@@ -135,8 +135,15 @@ async fn materials_inner(
         let client = text_client
             .as_ref()
             .context("未初始化文案 provider，无法生成标题")?;
+        let mut title_items = collect_first_sku_images(&source_root)?;
+        if let Some(max_items) = request.max_items.filter(|value| *value > 0) {
+            title_items.truncate(max_items as usize);
+        }
+        if title_items.is_empty() {
+            anyhow::bail!("源目录下没有可用于 AI 生成标题的首图");
+        }
         let Some(title_rows) =
-            generate_title_rows_batch(jobs, job_id, client, &request, &items).await?
+            generate_title_rows_batch(jobs, job_id, client, &request, &title_items).await?
         else {
             return Ok(());
         };
@@ -354,7 +361,7 @@ async fn generate_title_rows_batch(
             next_index,
             client,
             request,
-            &items[next_index].1,
+            &items[next_index],
             retry_limit,
         );
         next_index += 1;
@@ -386,7 +393,7 @@ async fn generate_title_rows_batch(
                 next_index,
                 client,
                 request,
-                &items[next_index].1,
+                &items[next_index],
                 retry_limit,
             );
             next_index += 1;
@@ -416,10 +423,10 @@ async fn generate_title_row_with_retry(
     model: String,
     pixel_vision_fallback: bool,
     title_template: String,
+    title_sku: String,
     image_path: PathBuf,
     retry_limit: usize,
 ) -> Result<(ContentRow, Option<String>)> {
-    let title_sku = image_file_stem(&image_path);
     let title_prompt = render_prompt(&title_template, &title_sku, &[image_path.as_path()]);
     let image_refs = [image_path.as_path()];
     let mut last_error = String::new();
@@ -432,11 +439,11 @@ async fn generate_title_row_with_retry(
         {
             Ok(payload) if !payload.title.trim().is_empty() => {
                 return Ok((
-                    title_row(title_sku, payload),
+                    title_row(title_sku.clone(), payload),
                     (attempt > 1).then(|| {
                         format!(
                             "{} 第 {} 次重试后成功",
-                            image_file_stem(&image_path),
+                            title_sku,
                             attempt - 1
                         )
                     }),
@@ -528,7 +535,7 @@ fn spawn_title_task(
     index: usize,
     client: &OpenAiCompatibleClient,
     request: &MaterialsRequest,
-    image_path: &Path,
+    item: &(String, PathBuf),
     retry_limit: usize,
 ) {
     let client = client.clone();
@@ -536,13 +543,15 @@ fn spawn_title_task(
     let pixel_vision_fallback = is_pixel_provider(&request.text_provider)
         && !model.eq_ignore_ascii_case(PIXEL_VISION_FALLBACK_MODEL);
     let title_template = request.title_prompt_template.clone();
-    let image_path = image_path.to_path_buf();
+    let title_sku = item.0.clone();
+    let image_path = item.1.clone();
     pending.spawn(async move {
         match generate_title_row_with_retry(
             client,
             model,
             pixel_vision_fallback,
             title_template,
+            title_sku,
             image_path,
             retry_limit,
         )
@@ -1321,6 +1330,52 @@ mod tests {
         assert!((TITLE_RETRY_BASE_DELAY_MS..TITLE_RETRY_BASE_DELAY_MS + 700).contains(&first));
         assert_eq!(second - first, TITLE_RETRY_BASE_DELAY_MS);
         assert_ne!(first, title_retry_delay_ms("SKU-B", 1));
+    }
+
+    #[test]
+    fn collect_first_sku_images_uses_folder_names_and_first_images() {
+        let root = std::env::temp_dir().join(format!(
+            "ozon-sjsq-title-skus-{}",
+            uuid::Uuid::new_v4()
+        ));
+        for sku in ["商品A", "商品B", "商品C"] {
+            let folder = root.join(sku);
+            std::fs::create_dir_all(&folder).unwrap();
+            for index in 1..=6 {
+                std::fs::write(folder.join(format!("{:02}.jpg", index)), b"image").unwrap();
+            }
+        }
+
+        let items = collect_first_sku_images(&root).unwrap();
+
+        assert_eq!(items.len(), 3);
+        assert_eq!(
+            items
+                .iter()
+                .map(|(sku, image)| (sku.as_str(), image.file_name().unwrap().to_str().unwrap()))
+                .collect::<Vec<_>>(),
+            vec![("商品A", "01.jpg"), ("商品B", "01.jpg"), ("商品C", "01.jpg")]
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn collect_first_sku_images_falls_back_to_root_images() {
+        let root = std::env::temp_dir().join(format!(
+            "ozon-sjsq-title-root-images-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("货号A.jpg"), b"image").unwrap();
+        std::fs::write(root.join("货号B.png"), b"image").unwrap();
+
+        let items = collect_first_sku_images(&root).unwrap();
+
+        assert_eq!(
+            items.iter().map(|(sku, _)| sku.as_str()).collect::<Vec<_>>(),
+            vec!["货号A", "货号B"]
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

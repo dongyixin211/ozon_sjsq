@@ -153,7 +153,7 @@ describe("OzonPage", () => {
       />,
     );
 
-    await waitFor(() => expect(api.listTemplates).toHaveBeenCalledWith("product_import"));
+    await waitFor(() => expect(api.listTemplates).toHaveBeenCalledWith("product_import:shop-b"));
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(listedUpdateDraftKey) || "{}");
@@ -178,18 +178,7 @@ describe("OzonPage", () => {
     });
   });
 
-  it("ignores an older order response after a newer status query completes", async () => {
-    const waitingRequest = deferred<OrderPostingRow[]>();
-    const allRequest = deferred<OrderPostingRow[]>();
-    window.localStorage.setItem(listedUpdateDraftKey, JSON.stringify({ shopId: "shop-a" }));
-    window.localStorage.setItem("ozon-sjsq:order-documents-draft:v1", JSON.stringify({
-      shopId: "shop-a",
-      orderStatus: "awaiting_packaging",
-    }));
-    vi.mocked(api.listOrderPostings).mockImplementation((request) => (
-      request.status === "awaiting_packaging" ? waitingRequest.promise : allRequest.promise
-    ));
-
+  it("hides deprecated shop function menus", () => {
     render(
       <OzonPage
         shops={[shop("shop-a", "Main shop")]}
@@ -199,30 +188,10 @@ describe("OzonPage", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "功能中心" }));
-    fireEvent.click(await screen.findByRole("button", { name: /下载订单文件/ }));
-    const panel = (await screen.findByRole("heading", { name: "获取店铺订单" })).closest("section")!;
-    const statusSelect = within(panel).getByRole("combobox");
-    const loadButton = within(panel).getByRole("button", { name: "获取订单" });
-    fireEvent.click(loadButton);
-    await waitFor(() => expect(api.listOrderPostings).toHaveBeenCalledWith(expect.objectContaining({ status: "awaiting_packaging" })));
-
-    fireEvent.change(statusSelect, { target: { value: "" } });
-    fireEvent.click(loadButton);
-    await waitFor(() => expect(api.listOrderPostings).toHaveBeenCalledTimes(2));
-
-    await act(async () => {
-      allRequest.resolve([order("latest-order", "delivered")]);
-      await allRequest.promise;
-    });
-    expect(screen.getByText("latest-order")).toBeTruthy();
-
-    await act(async () => {
-      waitingRequest.resolve([order("stale-order", "awaiting_packaging")]);
-      await waitingRequest.promise;
-    });
-    expect(screen.queryByText("stale-order")).toBeNull();
-    expect(screen.getByText("latest-order")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "\u4e0b\u8f7d\u8ba2\u5355\u6587\u4ef6" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "\u8ddf\u5356\u540c\u6b65" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "\u6d4f\u89c8\u91cf\u4e0e\u5408\u5e76" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "\u63a5\u53e3\u8bca\u65ad" })).toBeNull();
   });
 
   it("auto-loads and caches warehouses and categories when a shop has no cache", async () => {
@@ -273,7 +242,7 @@ describe("OzonPage", () => {
       />,
     );
 
-    await waitFor(() => expect(api.listTemplates).toHaveBeenCalledWith("product_import"));
+    await waitFor(() => expect(api.listTemplates).toHaveBeenCalledWith("product_import:shop-a"));
     expect(api.listWarehouses).not.toHaveBeenCalled();
     expect(api.listCategories).not.toHaveBeenCalled();
   });

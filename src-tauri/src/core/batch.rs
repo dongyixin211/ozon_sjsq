@@ -228,15 +228,18 @@ async fn batch_upload_inner(
             .join("ozon-sjsq-upload-watermark")
             .join(job_id)
             .join(safe_path_part(&runtime.shop.id));
-        jobs.log(
-            job_id,
-            "info",
-            &format!(
-                "{} 使用店铺水印: {}",
-                runtime.shop.name,
-                watermark_path.display()
+        match watermark_path.as_deref() {
+            Some(path) => jobs.log(
+                job_id,
+                "info",
+                &format!("{} 使用店铺水印: {}", runtime.shop.name, path.display()),
             ),
-        );
+            None => jobs.log(
+                job_id,
+                "info",
+                &format!("{} 未配置水印，按原图上传", runtime.shop.name),
+            ),
+        }
         let color_resolver =
             load_color_dictionary_resolver(&ozon, request.template_product.as_ref())
                 .await
@@ -254,7 +257,7 @@ async fn batch_upload_inner(
                 &uploader,
                 &runtime.shop.client_id,
                 &portrait_root,
-                &watermark_path,
+                watermark_path.as_deref(),
                 &upload_temp_root,
                 &request,
                 &color_resolver,
@@ -305,7 +308,7 @@ async fn process_upload_row(
     uploader: &CloudListingImageUploader,
     client_id: &str,
     portrait_root: &Path,
-    watermark_path: &Path,
+    watermark_path: Option<&Path>,
     upload_temp_root: &Path,
     request: &BatchUploadRequest,
     color_resolver: &ColorDictionaryResolver,
@@ -350,17 +353,26 @@ async fn process_upload_row(
         let filename = image
             .file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or("image.jpg");
-        jobs.log(
-            job_id,
-            "info",
-            &format!("{} 合并水印后上传统一 OSS: {}", row.sku, filename),
-        );
-        let upload_path =
-            prepare_watermarked_upload_image(&image, watermark_path, upload_temp_root, &row.sku)?;
+            .unwrap_or("image.jpg")
+            .to_string();
+        let upload_path = if let Some(watermark_path) = watermark_path {
+            jobs.log(
+                job_id,
+                "info",
+                &format!("{} 合并水印后上传统一 OSS: {}", row.sku, filename),
+            );
+            prepare_watermarked_upload_image(&image, watermark_path, upload_temp_root, &row.sku)?
+        } else {
+            jobs.log(
+                job_id,
+                "info",
+                &format!("{} 直接上传原图: {}", row.sku, filename),
+            );
+            image
+        };
         image_urls.push(
             uploader
-                .upload_file(&upload_path, &row.sku, filename)
+                .upload_file(&upload_path, &row.sku, &filename)
                 .await?,
         );
     }
@@ -1005,18 +1017,20 @@ async fn upload_sku_images(
     Ok(urls)
 }
 
-fn shop_watermark_path(shop: &Shop) -> Result<PathBuf> {
-    let path = shop
+fn shop_watermark_path(shop: &Shop) -> Result<Option<PathBuf>> {
+    let Some(path) = shop
         .watermark_path
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .ok_or_else(|| anyhow::anyhow!("{} 未配置店铺水印图片", shop.name))?;
+    else {
+        return Ok(None);
+    };
     if !path.is_file() {
         anyhow::bail!("{} 店铺水印图片不存在: {}", shop.name, path.display());
     }
-    Ok(path)
+    Ok(Some(path))
 }
 
 fn prepare_watermarked_upload_image(
@@ -1363,6 +1377,40 @@ mod tests {
         assert!(message.contains("\u{4e91}\u{7aef}\u{5b58}\u{50a8}\u{670d}\u{52a1}\u{6682}\u{65f6}\u{4e0d}\u{53ef}\u{7528}"));
         assert!(!message.contains("HTTP 507"));
         assert!(!message.contains("HTTP status client error"));
+    }
+
+    #[test]
+    fn shop_without_watermark_is_allowed() {
+        let shop = Shop {
+            id: "shop-a".into(),
+            name: "主店".into(),
+            client_id: "client-a".into(),
+            api_key_stored: true,
+            oss_access_key_id: None,
+            oss_access_key_stored: true,
+            oss_bucket: None,
+            oss_endpoint: None,
+            oss_public_domain: None,
+            watermark_path: None,
+            shop_role: None,
+            follows_shop_id: None,
+            follow_warehouse_id: None,
+            maintenance_warehouse_id: None,
+            maintenance_stock: None,
+            maintenance_stock_enabled: false,
+            maintenance_barcode_enabled: false,
+            maintenance_action_enabled: false,
+            maintenance_interval_minutes: None,
+            maintenance_action_configs: Vec::new(),
+            ozon_seller_cookie_stored: false,
+            api_key_plain: None,
+            oss_secret_plain: None,
+            enabled: true,
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+
+        assert_eq!(shop_watermark_path(&shop).unwrap(), None);
     }
 
     #[test]

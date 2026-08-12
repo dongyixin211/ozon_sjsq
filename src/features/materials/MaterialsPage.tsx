@@ -9,6 +9,7 @@ const PIXEL_IMAGE_MODEL = "gpt-image-2";
 const DEFAULT_TITLE_PROMPT = "请根据商品信息生成适合 Ozon 的中文商品标题，只返回标题。货号：{sku}；图片：{image_names}。";
 const DEFAULT_IMAGE_PROMPT = "请基于参考商品图生成一张适合 Ozon 商品主图的高质量 3:4 竖版商品图。保持商品主体、图案、颜色和材质一致，背景干净，真实摄影质感，不添加文字、水印、logo 或边框。货号：{sku}；参考图片：{image_names}。";
 const MATERIAL_FORM_CACHE_KEY = "ozon-sjsq.materials-form.v1";
+const TITLE_PROMPT_PRESETS_KEY = "ozon-sjsq.title-prompt-presets.v1";
 
 type MaterialAction = "portrait" | "aiImage" | "title";
 type MaterialPageMode = MaterialAction | "rename";
@@ -18,6 +19,17 @@ interface Props {
   settings: AppSettings;
   onChanged: () => void;
   onJobStarted: () => void;
+}
+
+interface TitlePromptPreset {
+  id: string;
+  name: string;
+  prompt: string;
+}
+
+interface TitlePromptPresetState {
+  selectedId: string;
+  presets: TitlePromptPreset[];
 }
 
 interface MaterialFormDraft {
@@ -37,6 +49,57 @@ interface MaterialFormDraft {
   renameSourceRoot: string;
   renameOutputRoot: string;
   renamePrefix: string;
+}
+
+function defaultTitlePromptPreset(settings: AppSettings): TitlePromptPreset {
+  return {
+    id: "default",
+    name: "默认方案",
+    prompt: settings.titlePromptTemplate || DEFAULT_TITLE_PROMPT,
+  };
+}
+
+function readTitlePromptPresetState(settings: AppSettings): TitlePromptPresetState {
+  const fallback = defaultTitlePromptPreset(settings);
+  if (typeof window === "undefined") {
+    return { selectedId: fallback.id, presets: [fallback] };
+  }
+  try {
+    const raw = window.localStorage.getItem(TITLE_PROMPT_PRESETS_KEY);
+    if (!raw) {
+      return { selectedId: fallback.id, presets: [fallback] };
+    }
+    const cached = JSON.parse(raw) as Partial<TitlePromptPresetState>;
+    const presets = Array.isArray(cached.presets)
+      ? cached.presets
+        .filter((preset): preset is TitlePromptPreset => (
+          typeof preset?.id === "string"
+          && typeof preset.name === "string"
+          && typeof preset.prompt === "string"
+        ))
+        .map((preset) => ({
+          id: preset.id,
+          name: preset.name.trim() || "未命名方案",
+          prompt: preset.prompt,
+        }))
+      : [];
+    if (presets.length === 0) {
+      return { selectedId: fallback.id, presets: [fallback] };
+    }
+    const selectedId = typeof cached.selectedId === "string" && presets.some((preset) => preset.id === cached.selectedId)
+      ? cached.selectedId
+      : presets[0].id;
+    return { selectedId, presets };
+  } catch {
+    return { selectedId: fallback.id, presets: [fallback] };
+  }
+}
+
+function writeTitlePromptPresetState(state: TitlePromptPresetState) {
+  try {
+    window.localStorage.setItem(TITLE_PROMPT_PRESETS_KEY, JSON.stringify(state));
+  } catch {
+  }
 }
 
 function formFromSettings(settings: AppSettings): MaterialFormDraft {
@@ -152,6 +215,7 @@ function chooseImageModel(models: string[], current: string) {
 
 export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props) {
   const [initialForm] = useState(() => readMaterialForm(settings));
+  const [initialTitlePromptPresetState] = useState(() => readTitlePromptPresetState(settings));
   const settingsRef = useRef(settings);
   const onChangedRef = useRef(onChanged);
   const saveMaterialSettingsRef = useRef<() => Promise<AppSettings>>(async () => settings);
@@ -174,7 +238,11 @@ export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props
   const [titleModels, setTitleModels] = useState<string[]>([]);
   const [loadingTitleModels, setLoadingTitleModels] = useState(false);
   const [titleModelError, setTitleModelError] = useState("");
-  const [titlePrompt, setTitlePrompt] = useState(initialForm.titlePrompt);
+  const [titlePromptPresets, setTitlePromptPresets] = useState(initialTitlePromptPresetState.presets);
+  const [selectedTitlePromptId, setSelectedTitlePromptId] = useState(initialTitlePromptPresetState.selectedId);
+  const selectedTitlePrompt = titlePromptPresets.find((preset) => preset.id === selectedTitlePromptId)
+    ?? titlePromptPresets[0];
+  const titlePrompt = selectedTitlePrompt?.prompt || initialForm.titlePrompt;
   const [renameSourceRoot, setRenameSourceRoot] = useState(initialForm.renameSourceRoot);
   const [renameOutputRoot, setRenameOutputRoot] = useState(initialForm.renameOutputRoot);
   const [renamePrefix, setRenamePrefix] = useState(initialForm.renamePrefix);
@@ -183,6 +251,64 @@ export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props
   const [renameError, setRenameError] = useState("");
   const [issues, setIssues] = useState<PreflightIssue[]>([]);
   const [checkingAction, setCheckingAction] = useState<MaterialAction | null>(null);
+  const updateTitlePrompt = (prompt: string) => {
+    setTitlePromptPresets((presets) => presets.map((preset) => (
+      preset.id === selectedTitlePromptId ? { ...preset, prompt } : preset
+    )));
+  };
+
+  const createTitlePromptPreset = () => {
+    const name = window.prompt("请输入新提示词方案名称", "新方案")?.trim();
+    if (!name) {
+      return;
+    }
+    const preset: TitlePromptPreset = {
+      id: window.crypto?.randomUUID?.() || "preset-" + Date.now(),
+      name,
+      prompt: titlePrompt,
+    };
+    setTitlePromptPresets((presets) => [...presets, preset]);
+    setSelectedTitlePromptId(preset.id);
+  };
+
+  const renameTitlePromptPreset = () => {
+    if (!selectedTitlePrompt) {
+      return;
+    }
+    const name = window.prompt("请输入提示词方案名称", selectedTitlePrompt.name)?.trim();
+    if (!name) {
+      return;
+    }
+    setTitlePromptPresets((presets) => presets.map((preset) => (
+      preset.id === selectedTitlePrompt.id ? { ...preset, name } : preset
+    )));
+  };
+
+  const copyTitlePromptPreset = () => {
+    if (!selectedTitlePrompt) {
+      return;
+    }
+    const preset: TitlePromptPreset = {
+      id: window.crypto?.randomUUID?.() || "preset-" + Date.now(),
+      name: selectedTitlePrompt.name + " 副本",
+      prompt: selectedTitlePrompt.prompt,
+    };
+    setTitlePromptPresets((presets) => [...presets, preset]);
+    setSelectedTitlePromptId(preset.id);
+  };
+
+  const deleteTitlePromptPreset = () => {
+    if (!selectedTitlePrompt || titlePromptPresets.length <= 1) {
+      window.alert("至少保留一个提示词方案");
+      return;
+    }
+    if (!window.confirm("确定删除“" + selectedTitlePrompt.name + "”吗？")) {
+      return;
+    }
+    const remaining = titlePromptPresets.filter((preset) => preset.id !== selectedTitlePrompt.id);
+    setTitlePromptPresets(remaining);
+    setSelectedTitlePromptId(remaining[0].id);
+  };
   const materialForm = useMemo<MaterialFormDraft>(
     () => ({
       portraitSourceRoot,
@@ -315,6 +441,13 @@ export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props
   }, [materialForm]);
 
   useEffect(() => {
+    writeTitlePromptPresetState({
+      selectedId: selectedTitlePromptId,
+      presets: titlePromptPresets,
+    });
+  }, [selectedTitlePromptId, titlePromptPresets]);
+
+  useEffect(() => {
     saveMaterialSettingsRef.current = saveMaterialSettings;
   }, [saveMaterialSettings]);
 
@@ -354,8 +487,8 @@ export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props
       imageModel: currentSettings.imageModel || aiImageModel || PIXEL_IMAGE_MODEL,
       textModel: currentSettings.textModel || titleModel,
       imagePromptTemplate: isAiImage ? currentSettings.imagePromptTemplate || aiPrompt : "",
-      titlePromptTemplate: currentSettings.titlePromptTemplate || titlePrompt,
-      descriptionPromptTemplate: currentSettings.descriptionPromptTemplate,
+      titlePromptTemplate: isTitle ? titlePrompt : currentSettings.titlePromptTemplate || titlePrompt,
+      descriptionPromptTemplate: isTitle ? "" : currentSettings.descriptionPromptTemplate,
       generateAiImages: isAiImage,
       convertOriginals: isPortrait,
       generateCopy: isTitle,
@@ -538,9 +671,22 @@ export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props
             <label>数量上限 (0=不限)</label>
             <input type="number" min={0} value={titleMaxItems} onChange={(event) => setTitleMaxItems(Number(event.target.value))} />
           </div>
+          <div className="field">
+            <label>提示词方案</label>
+            <div className="toolbar">
+              <select value={selectedTitlePromptId} onChange={(event) => setSelectedTitlePromptId(event.target.value)}>
+                {titlePromptPresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+              </select>
+              <button className="secondary-button" type="button" onClick={createTitlePromptPreset}>新建</button>
+              <button className="secondary-button" type="button" onClick={renameTitlePromptPreset}>重命名</button>
+              <button className="secondary-button" type="button" onClick={copyTitlePromptPreset}>复制</button>
+              <button className="secondary-button" type="button" onClick={deleteTitlePromptPreset}>删除</button>
+            </div>
+          </div>
           <div className="field full">
             <label>标题 Prompt</label>
-            <textarea rows={4} value={settings.titlePromptTemplate || titlePrompt} readOnly />
+            <textarea rows={6} value={titlePrompt} onChange={(event) => updateTitlePrompt(event.target.value)} />
+            <p className="muted">提示词方案仅保存在当前本地客户端，不影响管理员统一的接口和模型设置。</p>
           </div>
         </div>
         <div className="toolbar" style={{ marginTop: 8 }}>
