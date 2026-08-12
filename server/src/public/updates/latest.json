@@ -1,11 +1,11 @@
 {
-  "version": "0.3.37",
-  "notes": "管理端权限、客户端执行与商品上架上传优化",
-  "pub_date": "2026-08-11T11:51:22.026Z",
+  "version": "0.3.38",
+  "notes": "店铺模板独立保存、无水印可上架、标题生成与文件选择优化",
+  "pub_date": "2026-08-12T12:15:15.461Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdW02Tk5zSWZ0SUFVM3IrWERmU0MzWTNzaHplRUpFREd3ZmFTRnZta2dzbkFLWmh1Smt5a3RuTXVlZzF2YWlqS0RaRmh0dWJadTRYazI2MnVORFBBSmtyWjFSVmpDU0FJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg2NDQ4MzgzCWZpbGU6T3pvbiBTSlNRXzAuMy4zN194NjQtc2V0dXAuZXhlCk5BSmo3NUxYbmpPVk9BWXZCVnpWa1l1UGh3RzFXeWtJVGRENWxrcW12UDNtbDdEM2xIOU0yVHZyUlBKVnFtdTFFazg3SndJTEdxTk9DOUl0eE1xM0RnPT0K",
-      "url": "https://ghfjscfw.oss-cn-hangzhou.aliyuncs.com/releases/windows/0.3.37/Ozon%20SJSQ_0.3.37_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdW02Tk5zSWZ0SU4xeHhZUmpYbDlxUWpxVms5cjZXVGFjeU1XMm5iQnpUYkhidlFPV0tuZFl2SFRSWjMrYlZZRSt3RFJjaGhFd3p6bitFVFRIMy9GeUlPYlc3OCs4WkFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg2NTM1MjQ1CWZpbGU6T3pvbiBTSlNRXzAuMy4zOF94NjQtc2V0dXAuZXhlClRlMVVNd1hvNEc4SmZXZWVUWGUxOWtwa1hxN0hDeE13Zm9pY1dXTFpRdVVUbmo1MkxLK3FVY29IcGFXaFczbXc0K05RODJxaGR5UVNZS3NHVmNrMERnPT0K",
+      "url": "https://ghfjscfw.oss-cn-hangzhou.aliyuncs.com/releases/windows/0.3.38/Ozon%20SJSQ_0.3.38_x64-setup.exe"
     }
   }
 }
