@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InputHTMLAttributes } from "react";
 import type { AutoListingRequest, CloudAsset, CloudListingBatch, CloudListingBatchProgressSummary, CloudListingConfigSnapshot, CloudListingReconciliationSummary, CloudListingShopProgress, CloudListingStageProgress, CloudMockupAsset, CloudMockupTemplate, CloudProductImageRule, CloudTitlePromptTemplate, CloudUser, GalleryUploadSelection, JobLog, JobSummary, ListingImageRepairItem, LocalMockupRenderResult, Shop, ShopDailyListingStat, TemplateSummary, WarehouseOption } from "@shared/types";
 import { api } from "../../lib/api";
+import { uploadBrowserFiles } from "../../lib/browserWorkspace";
 import { cloudAccountId, CloudApiError, getCloudToken, type BatchUploadAssetsResult, type CloudClient, type CloudListingPreferenceShopConfig, type CloudListingPreferences, type CloudProductTemplate, type CloudShop, type CreateListingBatchInput, type GalleryQuery, type GalleryUploadTask } from "../../lib/cloudApi";
 import { statusText } from "../../lib/format";
 import { renderMockupLocallyAndUpload } from "../../lib/localMockupRenderer";
@@ -153,6 +154,7 @@ type LocalPreparationTask = {
   id: string;
   assetIds: string[];
   status: "queued" | "running" | "prepared" | "failed";
+  startRequested?: boolean;
   context: AutoListingPreparationContext;
   localMockupJobId?: string;
   progress?: LocalPreparationProgress;
@@ -1441,7 +1443,9 @@ export function GalleryManager({ mode, client, shops, localShops = EMPTY_LOCAL_S
   const chooseLocalUploadFiles = async () => {
     setLocalUploadPicking(true);
     try {
-      const paths = await api.pickImageFiles();
+      const paths = "__TAURI_INTERNALS__" in window
+        ? await api.pickImageFiles()
+        : [await pickBrowserLocalUpload(false)];
       const selection = await api.scanGalleryUploadFiles(paths);
       setLocalUploadSelection(selection);
       onMessage(`已选择 ${selection.count} 张图片，总大小 ${formatFileSize(selection.totalBytes)}`);
@@ -1455,7 +1459,9 @@ export function GalleryManager({ mode, client, shops, localShops = EMPTY_LOCAL_S
   const chooseLocalUploadFolder = async () => {
     setLocalUploadPicking(true);
     try {
-      const folder = await api.pickDirectory();
+      const folder = "__TAURI_INTERNALS__" in window
+        ? await api.pickDirectory()
+        : await pickBrowserLocalUpload(true);
       const selection = await api.scanGalleryUploadFiles([folder]);
       setLocalUploadSelection(selection);
       onMessage(`已选择文件夹，找到 ${selection.count} 张图片，总大小 ${formatFileSize(selection.totalBytes)}`);
@@ -1930,7 +1936,7 @@ export function GalleryManager({ mode, client, shops, localShops = EMPTY_LOCAL_S
       return;
     }
     if (targets.length === 0) {
-      const selectedText = selectedAssets.length > 0 ? "??????????????" : "?????????????";
+      const selectedText = selectedAssets.length > 0 ? "\u6240\u9009\u56fe\u7247\u90fd\u5df2\u751f\u6210\u5f53\u524d\u6837\u673a\u5957\u56fe" : "\u5f53\u524d\u9875\u56fe\u7247\u90fd\u5df2\u751f\u6210\u5f53\u524d\u6837\u673a\u5957\u56fe";
       onMessage(`${selectedText}需要重新生成时，请在单张图片上点击重新生成。`);
       return;
     }
@@ -1941,7 +1947,7 @@ export function GalleryManager({ mode, client, shops, localShops = EMPTY_LOCAL_S
       type: "info",
       message: force
         ? `正在覆盖重新生成 ${targets.length} 个货号的${currentMockupTemplateName}套图。`
-        : `?????? ${targets.length} ??? ${currentMockupTemplateName} ????`,
+        : `\u6b63\u5728\u4e3a ${targets.length} \u4e2a\u8d27\u53f7\u751f\u6210${currentMockupTemplateName}\u5957\u56fe\u3002`,
     });
     let generated = 0;
     let failed = 0;
@@ -2073,7 +2079,7 @@ export function GalleryManager({ mode, client, shops, localShops = EMPTY_LOCAL_S
 
   const markLocalPreparationTask = (
     taskId: string,
-    patch: Partial<Pick<LocalPreparationTask, "status" | "error" | "localMockupJobId" | "progress">>,
+    patch: Partial<Pick<LocalPreparationTask, "status" | "startRequested" | "error" | "localMockupJobId" | "progress">>,
   ) => {
     updateLocalPreparationTasks((current) => current.map((task) => (
       task.id === taskId
@@ -2156,6 +2162,7 @@ export function GalleryManager({ mode, client, shops, localShops = EMPTY_LOCAL_S
       assetIds: targetAssets.map((asset) => asset.id),
       status: "queued",
       context,
+      startRequested: false,
       progress: {
         stage: "queued",
         total: targetAssets.length,
@@ -2172,7 +2179,7 @@ export function GalleryManager({ mode, client, shops, localShops = EMPTY_LOCAL_S
     return task.id;
   };
 
-  const enqueueAutoListingPreparation = (targetAssets: CloudAsset[]) => {
+  const enqueueAutoListingPreparation = (targetAssets: CloudAsset[]): PreparationTaskRun | null => {
     const sourceAssets = targetAssets.filter((asset) => !asset.listingStatus);
     const context = createAutoListingPreparationContext(sourceAssets);
     if (!context?.productImageRuleId || sourceAssets.length === 0) {
@@ -2186,21 +2193,21 @@ export function GalleryManager({ mode, client, shops, localShops = EMPTY_LOCAL_S
       sourceAssets.forEach((asset) => next.delete(asset.id));
       return next;
     });
-    markLocalPreparationTask(taskId, { status: "queued", error: undefined });
+    markLocalPreparationTask(taskId, { status: "queued", startRequested: true, error: undefined });
     markLocalPreparationProgress(taskId, {
       stage: "queued",
       total: sourceAssets.length,
       done: 0,
       failed: 0,
       percent: 0,
-      message: "?????????????????",
+      message: "\u5df2\u521b\u5efa\u4e0a\u67b6\u4efb\u52a1\uff0c\u7b49\u5f85\u672c\u5730\u5957\u56fe\u3001\u6807\u9898\u548c\u4e0a\u67b6\u5305\u5904\u7406\u3002",
     });
     onMessage(`已创建上架任务：${sourceAssets.length} 个商品。系统将按创建顺序逐个任务执行。`);
     void loadAssets(page, "pending", {
       silent: true,
       excludeAssetIdsOverride: [...new Set([...localProcessingAssetIds, ...sourceAssets.map((asset) => asset.id)])],
     });
-    return taskId;
+    return { id: taskId, assets: sourceAssets, context };
   };
 
   const saveTitlePrompt = async () => {
@@ -3413,6 +3420,7 @@ export function GalleryManager({ mode, client, shops, localShops = EMPTY_LOCAL_S
     const tasks: PreparationTaskRun[] = recoveryPreparationTasks
       .filter((task) => task.status !== "running" || !runningPreparationTaskIdsRef.current.has(task.id))
       .filter((task) => !autoResumeAttemptedPreparationTaskIdsRef.current.has(task.id) || source === "manual")
+      .filter((task) => source !== "auto" || task.startRequested)
       .map((task) => {
         const assets = task.assetIds
           .filter((assetId) => currentAssetIds.has(assetId))
@@ -7218,6 +7226,32 @@ function buildOneClickListingDisabledReason(input: Parameters<typeof getAutoList
 
 function serializeListingPreferences(preferences: CloudListingPreferences) {
   return JSON.stringify(preferences);
+}
+
+function pickBrowserLocalUpload(directory: boolean): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.accept = "image/png,image/jpeg,image/webp";
+    if (directory) {
+      input.setAttribute("webkitdirectory", "");
+      input.setAttribute("directory", "");
+    }
+    input.onchange = async () => {
+      try {
+        const workspace = await uploadBrowserFiles(
+          input.files || [],
+          directory ? "图库本地上传文件夹" : "图库本地上传图片",
+        );
+        resolve(workspace.path);
+      } catch (error) {
+        reject(error);
+      }
+    };
+    input.oncancel = () => reject(new Error("已取消选择文件"));
+    input.click();
+  });
 }
 
 function listingStatusText(asset: CloudAsset) {

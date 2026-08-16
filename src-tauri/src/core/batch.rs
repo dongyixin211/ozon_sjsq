@@ -355,26 +355,43 @@ async fn process_upload_row(
             .and_then(|name| name.to_str())
             .unwrap_or("image.jpg")
             .to_string();
-        let upload_path = if let Some(watermark_path) = watermark_path {
+        let upload_source = if let Some(watermark_path) = watermark_path {
             jobs.log(
                 job_id,
                 "info",
-                &format!("{} 合并水印后上传统一 OSS: {}", row.sku, filename),
+                &format!("{} watermark upload: {}", row.sku, filename),
             );
             prepare_watermarked_upload_image(&image, watermark_path, upload_temp_root, &row.sku)?
         } else {
-            jobs.log(
-                job_id,
-                "info",
-                &format!("{} 直接上传原图: {}", row.sku, filename),
-            );
-            image
+            image.clone()
         };
-        image_urls.push(
-            uploader
-                .upload_file(&upload_path, &row.sku, &filename)
-                .await?,
+        let compressed_path = match media::create_compressed_upload_copy(&upload_source, upload_temp_root) {
+            Ok(path) => path,
+            Err(error) => {
+                if watermark_path.is_some() {
+                    let _ = tokio::fs::remove_file(&upload_source).await;
+                }
+                return Err(error);
+            }
+        };
+        let compressed_filename = compressed_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("image_compressed.jpg")
+            .to_string();
+        jobs.log(
+            job_id,
+            "info",
+            &format!("{} upload compressed image: {}", row.sku, compressed_filename),
         );
+        let upload_result = uploader
+            .upload_file(&compressed_path, &row.sku, &compressed_filename)
+            .await;
+        let _ = tokio::fs::remove_file(&compressed_path).await;
+        if watermark_path.is_some() {
+            let _ = tokio::fs::remove_file(&upload_source).await;
+        }
+        image_urls.push(upload_result?);
     }
     let uploaded_image_count = image_urls.len();
     let resolved_product_color_values =

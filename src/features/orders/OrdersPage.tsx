@@ -744,7 +744,7 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
           </div>
           <div className="field">
             <label>输出目录</label>
-            <PathInput value={outputRoot} onChange={setOutputRoot} mode="dir" />
+            <PathInput value={outputRoot} onChange={setOutputRoot} mode="dir" output />
           </div>
           <div className="field">
             <label>Ozon 后台 Cookie</label>

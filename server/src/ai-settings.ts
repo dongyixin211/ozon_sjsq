@@ -12,6 +12,11 @@ export interface AiSettingsPublic {
   textModel: string;
   textApiKeyStored: boolean;
   textApiKeyMasked?: string;
+  titleProvider: string;
+  titleBaseUrl: string;
+  titleModel: string;
+  titleApiKeyStored: boolean;
+  titleApiKeyMasked?: string;
   imagePromptTemplate: string;
   titlePromptTemplate: string;
   descriptionPromptTemplate: string;
@@ -21,6 +26,7 @@ export interface AiSettingsPublic {
 export interface AiSettingsSecret extends AiSettingsPublic {
   imageApiKey: string;
   textApiKey: string;
+  titleApiKey: string;
 }
 
 export async function readAiSettings(): Promise<AiSettingsSecret> {
@@ -35,6 +41,10 @@ export async function readAiSettings(): Promise<AiSettingsSecret> {
       text_base_url,
       text_model,
       text_api_key,
+      title_provider,
+      title_base_url,
+      title_model,
+      title_api_key,
       image_prompt_template,
       title_prompt_template,
       description_prompt_template,
@@ -63,6 +73,11 @@ export function toPublicAiSettings(settings: AiSettingsSecret): AiSettingsPublic
     textModel: settings.textModel,
     textApiKeyStored: settings.textApiKeyStored,
     textApiKeyMasked: maskSecret(settings.textApiKey),
+    titleProvider: settings.titleProvider,
+    titleBaseUrl: settings.titleBaseUrl,
+    titleModel: settings.titleModel,
+    titleApiKeyStored: settings.titleApiKeyStored,
+    titleApiKeyMasked: maskSecret(settings.titleApiKey),
     imagePromptTemplate: settings.imagePromptTemplate,
     titlePromptTemplate: settings.titlePromptTemplate,
     descriptionPromptTemplate: settings.descriptionPromptTemplate,
@@ -84,6 +99,7 @@ export function maskSecret(value: string) {
 function mapAiSettings(row: Record<string, unknown>): AiSettingsSecret {
   const imageApiKey = String(row.image_api_key ?? "");
   const textApiKey = String(row.text_api_key ?? "");
+  const titleApiKey = String(row.title_api_key ?? "");
   return {
     imageProvider: String(row.image_provider ?? "pixel"),
     imageBaseUrl: String(row.image_base_url ?? "https://ai-pixel.online/v1"),
@@ -95,6 +111,11 @@ function mapAiSettings(row: Record<string, unknown>): AiSettingsSecret {
     textModel: String(row.text_model ?? "gpt-5-high"),
     textApiKey,
     textApiKeyStored: textApiKey.trim().length > 0,
+    titleProvider: String(row.title_provider ?? "") || String(row.text_provider ?? "xiaoqian"),
+    titleBaseUrl: String(row.title_base_url ?? "") || String(row.text_base_url ?? "https://xiaoqian.art/v1"),
+    titleModel: String(row.title_model ?? "") || String(row.text_model ?? "gpt-5-high"),
+    titleApiKey,
+    titleApiKeyStored: titleApiKey.trim().length > 0 || textApiKey.trim().length > 0,
     imagePromptTemplate: String(row.image_prompt_template ?? ""),
     titlePromptTemplate: String(row.title_prompt_template ?? ""),
     descriptionPromptTemplate: String(row.description_prompt_template ?? ""),

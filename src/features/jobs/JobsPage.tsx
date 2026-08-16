@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Copy, FolderOpen } from "lucide-react";
 import type { JobLog, JobSummary } from "@shared/types";
 import { api } from "../../lib/api";
+import { browserWorkspaceDownloadUrl } from "../../lib/browserWorkspace";
 import { createCloudClient, getCloudToken } from "../../lib/cloudApi";
 import { formatDate, jobKindText, statusText } from "../../lib/format";
 
@@ -186,7 +187,13 @@ export function JobsPage({ jobs, selectedJobId, cloudApiBaseUrl, onChanged }: Pr
                       <div className="actions">
                         <button className="secondary-button" onClick={() => openLogs(job.id)}>日志</button>
                         {resultPath ? (
-                          <button className="secondary-button" onClick={() => api.openPath(resultPath)}>
+                          <button className="secondary-button" onClick={() => {
+                            if ("__TAURI_INTERNALS__" in window) {
+                              api.openPath(resultPath).catch(() => undefined);
+                            } else {
+                              window.open(browserWorkspaceDownloadUrl(resultPath), "_blank", "noopener,noreferrer");
+                            }
+                          }}>
                             <FolderOpen size={15} /> 结果
                           </button>
                         ) : null}

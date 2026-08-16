@@ -755,10 +755,7 @@ pub fn start_local_mockup_render(
         format!(
             "本地后台套图：{} 张 / {}",
             request.assets.len(),
-            request
-                .template_name
-                .as_deref()
-                .unwrap_or(request.template_id.as_str())
+            local_mockup_template_label(request.template_name.as_deref(), &request.template_id)
         ),
         Some(request.template_id.clone()),
     );
@@ -776,8 +773,17 @@ pub fn start_local_mockup_render(
 
 #[tauri::command]
 pub fn read_local_mockup_result(result_path: String) -> Result<LocalMockupRenderResult, String> {
+
     local_mockup::read_result(Path::new(&result_path)).map_err(to_string)
 }
+
+fn local_mockup_template_label<'a>(template_name: Option<&'a str>, template_id: &'a str) -> &'a str {
+    template_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && name.chars().any(|character| character != '?'))
+        .unwrap_or(template_id)
+}
+
 
 #[tauri::command]
 pub fn start_listing_image_repair(
@@ -923,11 +929,12 @@ pub fn preflight_materials(
             "",
         ));
     }
-    if request.generate_copy && !text_provider_secret_exists(&request) {
+    if request.generate_copy && !title_provider_secret_exists(&request) {
+        let provider = request.title_provider.as_deref().unwrap_or(&request.text_provider);
         issues.push(issue(
             "error",
-            "AI 文案",
-            &ai_key_missing_message(&request.text_provider),
+            "AI \u{6807}\u{9898}",
+            &ai_key_missing_message(provider),
             "",
             "",
         ));
@@ -2378,6 +2385,17 @@ fn text_provider_secret_exists(request: &MaterialsRequest) -> bool {
             && provider_secret_exists("image", &request.image_provider, request))
 }
 
+fn title_provider_secret_exists(request: &MaterialsRequest) -> bool {
+    let provider = request.title_provider.as_deref().unwrap_or(&request.text_provider);
+    if ai::is_ollama_provider(provider) {
+        return true;
+    }
+    if ai::is_cloud_proxy_provider(provider) {
+        return provider_secret_exists("title", provider, request);
+    }
+    text_provider_secret_exists(request)
+}
+
 fn ai_key_missing_message(provider: &str) -> String {
     if ai::is_cloud_proxy_provider(provider) {
         "请先登录会员账号，再使用云端 AI 功能".to_string()
@@ -2454,27 +2472,19 @@ fn check_shop_watermarks(shops: &[(Shop, String)], issues: &mut Vec<PreflightIss
             .map(str::trim)
             .filter(|value| !value.is_empty())
         else {
-            issues.push(issue(
-                "error",
-                &shop.name,
-                "店铺水印图片未配置，上架前必须先设置每店水印",
-                "去店铺管理",
-                "ozon",
-            ));
             continue;
         };
         if !PathBuf::from(path).is_file() {
             issues.push(issue(
                 "error",
                 &shop.name,
-                &format!("店铺水印图片不存在: {path}"),
-                "去店铺管理",
+                &format!("\u{5e97}\u{94fa}\u{6c34}\u{5370}\u{56fe}\u{7247}\u{4e0d}\u{5b58}\u{5728}: {path}"),
+                "\u{53bb}\u{5e97}\u{94fa}\u{7ba1}\u{7406}",
                 "ozon",
             ));
         }
     }
 }
-
 fn check_excel_and_images(
     excel_path: &str,
     portrait_root: &str,
@@ -2815,6 +2825,14 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
+    fn local_mockup_task_title_uses_template_id_when_name_is_only_question_marks() {
+        assert_eq!(
+            local_mockup_template_label(Some("????"), "fangjin"),
+            "fangjin"
+        );
+    }
+
+    #[test]
     fn material_source_accepts_images_directly_under_root() {
         let suffix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -2833,6 +2851,36 @@ mod tests {
         assert_eq!(report.rows[0].sku, "sku-001");
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn title_preflight_accepts_authenticated_cloud_title_provider() {
+        let request = MaterialsRequest {
+            source_root: String::new(),
+            portrait_root: String::new(),
+            content_root: None,
+            watermark_path: None,
+            image_base_url: String::new(),
+            text_base_url: String::new(),
+            title_base_url: None,
+            image_provider: "pixel".into(),
+            text_provider: "xiaoqian".into(),
+            title_provider: Some("cloud-proxy".into()),
+            image_model: String::new(),
+            text_model: String::new(),
+            title_model: Some("qwen3-vl-flash".into()),
+            image_prompt_template: String::new(),
+            title_prompt_template: String::new(),
+            description_prompt_template: String::new(),
+            generate_ai_images: false,
+            convert_originals: false,
+            generate_copy: true,
+            export_excel: false,
+            max_items: None,
+            cloud_auth_token: Some("authenticated-user-token".into()),
+        };
+
+        assert!(title_provider_secret_exists(&request));
     }
 
     #[test]

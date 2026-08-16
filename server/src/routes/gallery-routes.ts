@@ -1454,14 +1454,6 @@ async function galleryRoutes(app) {
     async (request) => {
       const body = generateTitleSchema.parse(request.body);
       const userId = request.currentUser.id;
-      await assertRateLimit({
-        key: `title-generation:${userId}`,
-        limit: 30,
-        windowMs: 6e4,
-        code: "TITLE_GENERATION_RATE_LIMITED",
-        message:
-          "\u6807\u9898\u751F\u6210\u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
-      });
       const result = await pool.query(
         `
       SELECT
@@ -1527,20 +1519,23 @@ async function galleryRoutes(app) {
         sourceUrl: row.sourceUrl,
         imageUrl: row.imageUrl,
       });
-      const title = await runWithTitleGenerationLimit(userId, () =>
-        generateTitleFromImage(
-          prompt,
-          [
-            row.imageUrl,
-            row.imageThumbUrl,
-            row.sourceUrl,
-            row.sourceThumbUrl,
-          ].filter(
-            (value) => typeof value === "string" && value.trim().length > 0,
+      const titleSettings = await readAiSettings();
+      const titleStartedAt = Date.now();
+      let title;
+      try {
+        title = await generateTitleFromImage(
+          generateTitleFromImage(
+            prompt,
+            [row.imageUrl, row.imageThumbUrl, row.sourceUrl, row.sourceThumbUrl].filter(
+              (value) => typeof value === "string" && value.trim().length > 0,
+            ),
           ),
-        ),
-      );
-      const updatedAsset = await pool.query(
+        );
+        await recordTitleAiCall(userId, row.sourceSku, titleSettings, "success", titleStartedAt);
+      } catch (error) {
+        await recordTitleAiCall(userId, row.sourceSku, titleSettings, "failed", titleStartedAt, error instanceof Error ? error.message : String(error));
+        throw error;
+      }      const updatedAsset = await pool.query(
         `
       UPDATE gallery_assets
       SET generated_title = $3,
@@ -5284,9 +5279,15 @@ function fillTitlePrompt(prompt, input) {
 }
 __name(fillTitlePrompt, "fillTitlePrompt");
 __name2(fillTitlePrompt, "fillTitlePrompt");
-async function generateTitleFromImage(prompt, candidateImageUrls) {
+async function recordTitleAiCall(userId, sku, settings, status, startedAt, errorMessage = "") {
+  await pool.query(
+    `INSERT INTO admin_audit_logs (admin_id, action, target_user_id, feature_key, new_value)
+     VALUES (NULL, 'ai_call', $1, $2, $3)`,
+    [userId, settings.titleModel, JSON.stringify({ kind: "title", provider: settings.titleProvider, model: settings.titleModel, sku, status, durationMs: Date.now() - startedAt, error: errorMessage.slice(0, 500) })],
+  );
+}async function generateTitleFromImage(prompt, candidateImageUrls) {
   const settings = await readAiSettings();
-  if (!settings.textApiKey.trim() && !isLocalProvider(settings.textProvider)) {
+  if (!settings.titleApiKey.trim() && !isLocalProvider(settings.titleProvider)) {
     throw new AppError(
       400,
       "AI_KEY_MISSING",
@@ -5303,7 +5304,7 @@ async function generateTitleFromImage(prompt, candidateImageUrls) {
       "\u6807\u9898\u53C2\u8003\u56FE\u5730\u5740\u4E3A\u7A7A\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210\u5957\u56FE\u540E\u518D\u8BD5",
     );
   }
-  const upstreamUrl = joinUrl(settings.textBaseUrl, "chat/completions");
+  const upstreamUrl = joinUrl(settings.titleBaseUrl, "chat/completions");
   let firstError = null;
   let lastError = null;
   for (const imageUrl of imageUrls) {
@@ -5349,7 +5350,7 @@ __name(generateTitleFromImage, "generateTitleFromImage");
 __name2(generateTitleFromImage, "generateTitleFromImage");
 async function requestGeneratedTitle(settings, upstreamUrl, prompt, imageUrl) {
   const payload = {
-    model: settings.textModel,
+    model: settings.titleModel,
     messages: [
       {
         role: "system",
@@ -5376,14 +5377,14 @@ async function requestGeneratedTitle(settings, upstreamUrl, prompt, imageUrl) {
     {
       method: "POST",
       headers: {
-        ...(settings.textApiKey.trim()
-          ? { Authorization: `Bearer ${settings.textApiKey.trim()}` }
+        ...(settings.titleApiKey.trim()
+          ? { Authorization: `Bearer ${settings.titleApiKey.trim()}` }
           : {}),
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
     },
-    { label: "\u6587\u6848", timeoutMs: TITLE_GENERATION_UPSTREAM_TIMEOUT_MS },
+    { label: "\u6807\u9898", timeoutMs: TITLE_GENERATION_UPSTREAM_TIMEOUT_MS },
   );
   const text = await response.text();
   if (!response.ok) {

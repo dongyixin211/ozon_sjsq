@@ -590,7 +590,7 @@
         <div class="panel"><div class="panel-header"><div><h2>功能开关</h2><span class="muted">设置功能默认可见的角色</span></div><button class="secondary" id="loadFeatures">刷新</button></div><div class="table-wrap"><table><thead><tr><th>功能</th><th>分组</th><th>默认角色</th><th>状态</th><th>保存</th></tr></thead><tbody id="featuresBody"></tbody></table></div></div>
       </section>
       <section id="page-auditLogs" class="page">
-        <div class="panel"><div class="panel-header"><div><h2>操作日志</h2><span class="muted">角色与功能授权变更记录</span></div><button class="secondary" id="loadAuditLogs">刷新</button></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>操作</th><th>管理员</th><th>目标用户</th><th>功能</th><th>变更内容</th></tr></thead><tbody id="auditLogsBody"></tbody></table></div></div>
+        <div class="panel"><div class="panel-header"><div><h2>操作日志</h2><span class="muted">角色、功能授权和 AI 模型调用记录</span></div><button class="secondary" id="loadAuditLogs">刷新</button></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>操作</th><th>管理员</th><th>目标用户</th><th>功能/模型</th><th>变更内容</th></tr></thead><tbody id="auditLogsBody"></tbody></table></div></div>
       </section>
 
       <section id="page-licenses" class="page">
@@ -708,6 +708,24 @@
               <label>文案 API Key</label>
               <input id="textApiKey" class="secret-input" placeholder="留空表示不修改" autocomplete="off" />
               <span id="textKeyStatus" class="muted">未读取</span>
+            </div>
+            <div class="field">
+              <label>标题生成 Provider</label>
+              <div class="model-picker"><input id="titleProvider" value="qwen" placeholder="Select or enter provider" /><select id="titleProviderPreset"><option value="">&#x9009;&#x62e9;&#x5e38;&#x7528; Provider</option><option value="qwen">千问（DashScope）</option></select></div>
+            </div>
+            <div class="field">
+              <label>标题生成接口地址</label>
+              <input id="titleBaseUrl" value="https://dashscope.aliyuncs.com/compatible-mode/v1" />
+            </div>
+            <div class="field">
+              <label>标题生成模型</label>
+              <div class="model-picker"><input id="titleModel" value="qwen3-vl-flash" placeholder="Select or enter vision model" /><select id="titleModelPreset"><option value="">选择千问视觉模型</option><option value="qwen3-vl-flash">Qwen3 VL Flash</option></select></div>
+              <span class="field-help">标题会按货号只取首图。DeepSeek 官方文本模型不支持直接识图，请配置支持图片输入的视觉模型。</span>
+            </div>
+            <div class="field">
+              <label>标题生成 API Key</label>
+              <input id="titleApiKey" class="secret-input" placeholder="留空则使用文案 Key" autocomplete="off" />
+              <span id="titleKeyStatus" class="muted">未读取</span>
             </div>
           </div>
           <p class="provider-hint">
@@ -1031,10 +1049,31 @@
       textModelStatus: document.getElementById("textModelStatus"),
       textApiKey: document.getElementById("textApiKey"),
       textKeyStatus: document.getElementById("textKeyStatus"),
+      titleProvider: document.getElementById("titleProvider"),
+      titleProviderPreset: document.getElementById("titleProviderPreset"),
+      titleBaseUrl: document.getElementById("titleBaseUrl"),
+      titleModel: document.getElementById("titleModel"),
+      titleModelPreset: document.getElementById("titleModelPreset"),
+      titleApiKey: document.getElementById("titleApiKey"),
+      titleKeyStatus: document.getElementById("titleKeyStatus"),
       imagePromptTemplate: document.getElementById("imagePromptTemplate"),
       titlePromptTemplate: document.getElementById("titlePromptTemplate"),
       descriptionPromptTemplate: document.getElementById("descriptionPromptTemplate"),
     };
+
+    aiFields.titleProviderPreset.addEventListener("change", () => {
+      const provider = aiFields.titleProviderPreset.value;
+      if (!provider) return;
+      aiFields.titleProvider.value = provider;
+      if (provider === "qwen") {
+        aiFields.titleBaseUrl.value = "https://dashscope.aliyuncs.com/compatible-mode/v1";
+        aiFields.titleModel.value = "qwen3-vl-flash";
+        aiFields.titleModelPreset.value = "qwen3-vl-flash";
+      }
+    });
+    aiFields.titleModelPreset.addEventListener("change", () => {
+      if (aiFields.titleModelPreset.value) aiFields.titleModel.value = aiFields.titleModelPreset.value;
+    });
 
     adminLoginForm.addEventListener("submit", loginAdmin);
     document.getElementById("logoutAdmin").onclick = logoutAdmin;
@@ -1449,7 +1488,7 @@
     async function loadAuditLogs(options = {}) {
       const data = await requestAdmin("/admin/audit-logs?limit=100&offset=0", { silent: options.silent });
       const body = document.getElementById("auditLogsBody");
-      body.innerHTML = (data.items || []).map((item) => '<tr><td>' + formatDate(item.created_at) + '</td><td>' + escapeHtml(item.action || "-") + '</td><td>' + escapeHtml(item.admin_phone || "-") + '</td><td>' + escapeHtml(item.target_phone || "-") + '</td><td>' + escapeHtml(item.feature_key || "-") + '</td><td>' + escapeHtml(item.new_value || "-") + '</td></tr>').join("") || emptyRow(6, "暂无操作日志");
+      body.innerHTML = (data.items || []).map((item) => { let detail = item.new_value || "-"; try { const parsed = JSON.parse(detail); detail = [parsed.status, parsed.provider, parsed.model, parsed.sku, parsed.durationMs ? parsed.durationMs + "ms" : "", parsed.error].filter(Boolean).join(" / "); } catch {} return '<tr><td>' + formatDate(item.created_at) + '</td><td>' + escapeHtml(item.action || "-") + '</td><td>' + escapeHtml(item.admin_phone || "系统") + '</td><td>' + escapeHtml(item.target_phone || "-") + '</td><td>' + escapeHtml(item.feature_key || "-") + '</td><td>' + escapeHtml(detail) + '</td></tr>'; }).join("") || emptyRow(6, "暂无操作日志");
     }
 
     async function loadUsers(options = {}) {
@@ -1720,6 +1759,7 @@
     async function saveAiSettings() {
       const imageApiKey = normalizeSecretInput(aiFields.imageApiKey.value);
       const textApiKey = normalizeSecretInput(aiFields.textApiKey.value);
+      const titleApiKey = normalizeSecretInput(aiFields.titleApiKey.value);
       const payload = {
         imageProvider: aiFields.imageProvider.value.trim(),
         imageBaseUrl: aiFields.imageBaseUrl.value.trim(),
@@ -1727,12 +1767,16 @@
         textProvider: aiFields.textProvider.value.trim(),
         textBaseUrl: aiFields.textBaseUrl.value.trim(),
         textModel: aiFields.textModel.value.trim(),
+        titleProvider: aiFields.titleProvider.value.trim(),
+        titleBaseUrl: aiFields.titleBaseUrl.value.trim(),
+        titleModel: aiFields.titleModel.value.trim(),
         imagePromptTemplate: aiFields.imagePromptTemplate.value,
         titlePromptTemplate: aiFields.titlePromptTemplate.value,
         descriptionPromptTemplate: aiFields.descriptionPromptTemplate.value,
       };
       if (imageApiKey) payload.imageApiKey = imageApiKey;
       if (textApiKey) payload.textApiKey = textApiKey;
+      if (titleApiKey) payload.titleApiKey = titleApiKey;
       const data = await requestAdmin("/admin/ai-settings", {
         method: "POST",
         body: JSON.stringify(payload),
@@ -1748,13 +1792,20 @@
       aiFields.textProvider.value = settings.textProvider || "xiaoqian";
       aiFields.textBaseUrl.value = settings.textBaseUrl || "https://xiaoqian.art/v1";
       aiFields.textModel.value = settings.textModel || "gpt-5-high";
+      aiFields.titleProvider.value = "qwen";
+      aiFields.titleBaseUrl.value = settings.titleBaseUrl || "https://dashscope.aliyuncs.com/compatible-mode/v1";
+      aiFields.titleModel.value = settings.titleModel || "qwen3-vl-flash";
+      aiFields.titleProviderPreset.value = ["qwen"].includes(aiFields.titleProvider.value) ? aiFields.titleProvider.value : "";
+      aiFields.titleModelPreset.value = ["qwen3-vl-flash"].includes(aiFields.titleModel.value) ? aiFields.titleModel.value : "";
       aiFields.imagePromptTemplate.value = settings.imagePromptTemplate || "";
       aiFields.titlePromptTemplate.value = settings.titlePromptTemplate || "";
       aiFields.descriptionPromptTemplate.value = settings.descriptionPromptTemplate || "";
       aiFields.imageApiKey.value = settings.imageApiKeyMasked || "";
       aiFields.textApiKey.value = settings.textApiKeyMasked || "";
+      aiFields.titleApiKey.value = settings.titleApiKeyMasked || "";
       aiFields.imageKeyStatus.textContent = settings.imageApiKeyStored ? "图片 Key 已保存，已脱敏显示" : "图片 Key 未保存";
       aiFields.textKeyStatus.textContent = settings.textApiKeyStored ? "文案 Key 已保存，已脱敏显示" : "文案 Key 未保存";
+      aiFields.titleKeyStatus.textContent = settings.titleApiKeyStored ? "标题 Key 已保存，已脱敏显示；留空时使用文案 Key" : "标题 Key 未单独保存，当前使用文案 Key";
     }
 
     async function loadAiModels(kind) {

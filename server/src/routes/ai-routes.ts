@@ -1,18 +1,77 @@
-import type { FastifyInstance } from "fastify";
+﻿import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { requireAuth, requireMembership } from "../auth.js";
+import { pool } from "../db.js";
 import { fetchAiUpstream } from "../ai-http.js";
 import { readAiSettings, toPublicAiSettings } from "../ai-settings.js";
 import { AppError } from "../errors.js";
 
+
+const titleCallRecordSchema = z.object({
+  clientId: z.string().trim().max(120).optional(),
+  taskId: z.string().trim().min(1).max(120),
+  imageId: z.string().trim().min(1).max(300),
+  provider: z.string().trim().max(120),
+  model: z.string().trim().min(1).max(120),
+  status: z.enum(["success", "failed"]),
+  durationMs: z.number().int().min(0).max(86_400_000),
+  retryCount: z.number().int().min(0).max(10).default(0),
+  errorCategory: z.string().trim().max(200).optional(),
+});
+
 const proxySchema = z.object({
-  kind: z.enum(["image", "text"]),
+  kind: z.enum(["image", "text", "title"]),
   path: z.string().min(1).max(120),
   method: z.enum(["GET", "POST"]).default("POST"),
   body: z.unknown().optional(),
 });
 
 export async function aiRoutes(app: FastifyInstance) {
+  app.get("/ai/title-client-config", { preHandler: [requireAuth] }, async () => {
+    const settings = await readAiSettings();
+    const apiKey = (settings.titleApiKey || settings.textApiKey).trim();
+    if (!apiKey && !isLocalProvider(settings.titleProvider)) {
+      throw new AppError(503, "AI_TITLE_CONFIG_MISSING", "标题模型 Key 尚未配置");
+    }
+    return {
+      ok: true,
+      config: {
+        provider: settings.titleProvider,
+        baseUrl: settings.titleBaseUrl,
+        model: settings.titleModel,
+        apiKey,
+        promptTemplate: settings.titlePromptTemplate,
+        version: settings.updatedAt,
+        expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString(),
+      },
+    };
+  });
+
+  app.post("/ai/title-call-records", { preHandler: [requireAuth] }, async (request) => {
+    const body = titleCallRecordSchema.parse(request.body);
+    await pool.query(
+      `INSERT INTO admin_audit_logs (admin_id, action, target_user_id, feature_key, new_value)
+       VALUES (NULL, 'ai_call', $1, $2, $3)`,
+      [
+        request.currentUser?.id ?? null,
+        body.model,
+        JSON.stringify({
+          kind: "title",
+          clientId: body.clientId,
+          taskId: body.taskId,
+          imageId: body.imageId,
+          provider: body.provider,
+          model: body.model,
+          status: body.status,
+          durationMs: body.durationMs,
+          retryCount: body.retryCount,
+          errorCategory: body.errorCategory,
+        }),
+      ],
+    );
+    return { ok: true };
+  });
+
   app.get("/ai/settings", { preHandler: [requireAuth, requireMembership] }, async () => {
     const settings = await readAiSettings();
     return {
@@ -29,17 +88,24 @@ export async function aiRoutes(app: FastifyInstance) {
           provider: settings.imageProvider,
           baseUrl: settings.imageBaseUrl,
           apiKey: settings.imageApiKey,
-          label: "图片",
+          label: "鍥剧墖",
         }
+      : body.kind === "title"
+        ? {
+            provider: settings.titleProvider,
+            baseUrl: settings.titleBaseUrl,
+            apiKey: settings.titleApiKey || settings.textApiKey,
+            label: "鏍囬",
+          }
       : {
           provider: settings.textProvider,
           baseUrl: settings.textBaseUrl,
           apiKey: settings.textApiKey,
-          label: "文案",
+          label: "鏂囨",
         };
 
     if (!target.apiKey.trim() && !isLocalProvider(target.provider)) {
-      throw new AppError(400, "AI_KEY_MISSING", `${target.label} AI Key 未配置，请先在管理端设置`);
+      throw new AppError(400, "AI_KEY_MISSING", `${target.label} AI Key 鏈厤缃紝璇峰厛鍦ㄧ鐞嗙璁剧疆`);
     }
 
     const url = joinUrl(target.baseUrl, body.path);
@@ -82,7 +148,7 @@ function buildUpstreamRequest(
     }
     const image = body.image;
     if (typeof image !== "string") {
-      throw new AppError(400, "AI_IMAGE_REQUIRED", "图片编辑缺少参考图片");
+      throw new AppError(400, "AI_IMAGE_REQUIRED", "Image input is required");
     }
     const { bytes, mimeType } = parseDataUrl(image);
     form.append("image", new Blob([new Uint8Array(bytes)], { type: mimeType }), "reference.jpg");
@@ -101,7 +167,7 @@ function buildUpstreamRequest(
 function parseDataUrl(value: string) {
   const match = value.match(/^data:([^;,]+);base64,(.+)$/);
   if (!match) {
-    throw new AppError(400, "AI_IMAGE_DATA_INVALID", "图片数据格式不正确");
+    throw new AppError(400, "AI_IMAGE_DATA_INVALID", "Image data URL is invalid");
   }
   return {
     mimeType: match[1],
@@ -121,7 +187,8 @@ function joinUrl(baseUrl: string, path: string) {
   const base = baseUrl.trim().replace(/\/+$/, "");
   const cleanPath = path.trim().replace(/^\/+/, "");
   if (cleanPath.includes("..")) {
-    throw new AppError(400, "AI_PROXY_PATH_INVALID", "AI 代理路径不合法");
+    throw new AppError(400, "AI_PROXY_PATH_INVALID", "AI proxy path is invalid");
   }
   return `${base}/${cleanPath}`;
 }
+

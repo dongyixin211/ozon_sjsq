@@ -2035,7 +2035,7 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
             </div>
             <div className="field">
               <label>输出目录</label>
-              <PathInput value={orderOutputRoot} onChange={setOrderOutputRoot} mode="dir" />
+              <PathInput value={orderOutputRoot} onChange={setOrderOutputRoot} mode="dir" output />
             </div>
             <div className="panel-subsection compact">
               <span className="muted">当前目录</span>

@@ -468,21 +468,41 @@ function LocalAssistantShell() {
     }
   };
 
+  const checkForUpdates = async () => {
+    setUpdateMessage("\u6b63\u5728\u68c0\u67e5\u5ba2\u6237\u7aef\u66f4\u65b0...");
+    try {
+      const { update, required } = await checkDesktopUpdate();
+      if (!update) {
+        setAvailableUpdate(null);
+        setUpdateMessage("\u5f53\u524d\u5df2\u7ecf\u662f\u6700\u65b0\u7248\u672c");
+        return;
+      }
+      setAvailableUpdate(update);
+      setUpdateMessage(`\u53d1\u73b0\u65b0\u7248\u672c ${update.version}${required ? "\uff0c\u9700\u8981\u7acb\u5373\u66f4\u65b0" : ""}`);
+      if (required) {
+        await installDesktopUpdate(update);
+      }
+    } catch (error) {
+      setUpdateMessage(`\u66f4\u65b0\u68c0\u67e5\u5931\u8d25\uff1a${readableError(error)}`);
+    }
+  };
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      checkDesktopUpdate().then(async ({ update, required }) => {
-        if (!update) {
-          setUpdateMessage("当前已是最新版本");
-          return;
-        }
-        setAvailableUpdate(update);
-        setUpdateMessage(`发现新版本 ${update.version}${required ? "，需要立即更新" : ""}`);
-        if (required) {
-          await installDesktopUpdate(update);
-        }
-      }).catch((error) => setUpdateMessage(`更新检查失败：${readableError(error)}`));
+      void checkForUpdates();
     }, 1200);
-    return () => window.clearTimeout(timer);
+    const interval = window.setInterval(() => {
+      void checkForUpdates();
+    }, 10 * 60 * 1000);
+    const onFocus = () => {
+      void checkForUpdates();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
   const StatusIcon = cloudStatus === "ok" ? CheckCircle2 : cloudStatus === "error" ? AlertTriangle : RefreshCw;
@@ -540,7 +560,7 @@ function LocalAssistantShell() {
             <ExternalLink size={16} />
             打开浏览器工作台
           </button>
-          <button className="secondary-button" onClick={() => refreshStatus()} disabled={checking}>
+          <button className="secondary-button" onClick={() => { void Promise.all([refreshStatus(), checkForUpdates()]); }} disabled={checking}>
             <RefreshCw size={16} className={checking ? "spin-icon" : undefined} />
             重新检测
           </button>
@@ -593,10 +613,13 @@ function applyCloudAiSettings(settings: AppSettings, cloudAiSettings: AiSettings
     ...settings,
     imageProvider: "cloud-proxy",
     textProvider: "cloud-proxy",
+    titleProvider: "cloud-proxy",
     imageBaseUrl: settings.cloudApiBaseUrl || defaultSettings.cloudApiBaseUrl,
     textBaseUrl: settings.cloudApiBaseUrl || defaultSettings.cloudApiBaseUrl,
+    titleBaseUrl: settings.cloudApiBaseUrl || defaultSettings.cloudApiBaseUrl,
     imageModel: cloudAiSettings.imageModel || settings.imageModel,
     textModel: cloudAiSettings.textModel || settings.textModel,
+    titleModel: cloudAiSettings.titleModel || settings.titleModel || cloudAiSettings.textModel || settings.textModel,
     imagePromptTemplate: cloudAiSettings.imagePromptTemplate || settings.imagePromptTemplate,
     titlePromptTemplate: cloudAiSettings.titlePromptTemplate || settings.titlePromptTemplate,
     descriptionPromptTemplate: cloudAiSettings.descriptionPromptTemplate || settings.descriptionPromptTemplate,

@@ -90,6 +90,8 @@ impl OpenAiCompatibleClient {
     fn cloud_proxy_kind(&self) -> &str {
         if self.api_key.trim().eq_ignore_ascii_case("image") {
             "image"
+        } else if self.api_key.trim().eq_ignore_ascii_case("title") {
+            "title"
         } else {
             "text"
         }

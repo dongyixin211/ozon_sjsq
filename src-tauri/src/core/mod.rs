@@ -4,6 +4,7 @@ pub mod auto_listing_scheduler;
 pub mod baidu_pan;
 pub mod batch;
 pub mod business;
+pub mod browser_workspace;
 pub mod cloud_bridge;
 pub mod cloud_cache;
 pub mod commands;

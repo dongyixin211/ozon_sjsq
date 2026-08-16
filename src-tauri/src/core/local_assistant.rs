@@ -1,15 +1,19 @@
-﻿use crate::core::{cloud_bridge, commands, device, models, product_catalog};
+use crate::core::{cloud_bridge, commands, device, models, product_catalog};
 use crate::AppState;
+use crate::core::browser_workspace;
+use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::thread;
 use std::time::Duration;
 
-const LOCAL_ASSISTANT_PROTOCOL_VERSION: u32 = 4;
+const LOCAL_ASSISTANT_PROTOCOL_VERSION: u32 = 5;
 use tauri::Manager;
 
 const LOCAL_ASSISTANT_PORT: u16 = 17641;
@@ -63,7 +67,7 @@ fn handle_stream(mut stream: TcpStream, app: tauri::AppHandle) -> std::io::Resul
             "protocolVersion": LOCAL_ASSISTANT_PROTOCOL_VERSION,
             "deviceFingerprint": device::fingerprint(&app),
             "webAppUrl": WEB_APP_URL,
-            "capabilities": ["device_fingerprint", "open_browser", "local_files", "command_bridge", "local_cache", "sync_outbox", "product_catalog_sync"]
+            "capabilities": ["device_fingerprint", "open_browser", "local_files", "browser_file_workspace", "browser_path_picker", "command_bridge", "local_cache", "sync_outbox", "product_catalog_sync"]
         })
         .to_string();
         return write_response(
@@ -108,6 +112,82 @@ fn handle_stream(mut stream: TcpStream, app: tauri::AppHandle) -> std::io::Resul
         };
     }
 
+    if method == "POST" && path == "/browser-browse" {
+        let body = request
+            .split_once("\r\n\r\n")
+            .map(|(_, value)| value)
+            .unwrap_or_default();
+        let result = serde_json::from_str::<BrowserBrowseRequest>(body)
+            .map_err(|error| format!("浏览器目录请求格式不正确：{error}"))
+            .and_then(list_browser_directory);
+        return match result {
+            Ok(value) => write_json(&mut stream, 200, value, origin.as_deref()),
+            Err(message) => write_json(
+                &mut stream,
+                400,
+                json!({ "ok": false, "message": message }),
+                origin.as_deref(),
+            ),
+        };
+    }
+    if method == "POST" && path == "/browser-files" {
+        let body = request
+            .split_once("\r\n\r\n")
+            .map(|(_, value)| value)
+            .unwrap_or_default();
+        let result = serde_json::from_str::<BrowserUploadRequest>(body)
+            .map_err(|error| format!("浏览器文件请求格式不正确：{error}"))
+            .and_then(|input| save_browser_upload(&app, input));
+        return match result {
+            Ok(value) => write_json(&mut stream, 200, value, origin.as_deref()),
+            Err(message) => write_json(
+                &mut stream,
+                400,
+                json!({ "ok": false, "message": message }),
+                origin.as_deref(),
+            ),
+        };
+    }
+
+    if method == "POST" && path == "/browser-output" {
+        let body = request
+            .split_once("\r\n\r\n")
+            .map(|(_, value)| value)
+            .unwrap_or_default();
+        let label = serde_json::from_str::<BrowserOutputRequest>(body)
+            .map(|input| input.label)
+            .map_err(|error| format!("浏览器输出目录请求格式不正确：{error}"));
+        return match label.and_then(|label| create_browser_output(&app, label)) {
+            Ok(value) => write_json(&mut stream, 200, value, origin.as_deref()),
+            Err(message) => write_json(
+                &mut stream,
+                400,
+                json!({ "ok": false, "message": message }),
+                origin.as_deref(),
+            ),
+        };
+    }
+
+    if method == "GET" && path.starts_with("/browser-download?") {
+        let result = browser_download_response(&app, path);
+        return match result {
+            Ok((name, content_type, bytes)) => write_binary_response(
+                &mut stream,
+                200,
+                &content_type,
+                &bytes,
+                &name,
+                origin.as_deref(),
+            ),
+            Err(message) => write_json(
+                &mut stream,
+                400,
+                json!({ "ok": false, "message": message }),
+                origin.as_deref(),
+            ),
+        };
+    }
+
     write_response(
         &mut stream,
         404,
@@ -122,6 +202,190 @@ struct AssistantCommandRequest {
     command: String,
     #[serde(default)]
     args: Value,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserBrowseRequest {
+    #[serde(default)]
+    path: String,
+}
+
+fn list_browser_directory(input: BrowserBrowseRequest) -> Result<Value, String> {
+    if input.path.trim().is_empty() {
+        let entries = browser_roots();
+        return Ok(json!({ "path": "", "entries": entries }));
+    }
+
+    let directory = PathBuf::from(input.path.trim());
+    if !directory.is_dir() {
+        return Err("选择的路径不是有效文件夹".to_string());
+    }
+
+    let mut entries = Vec::new();
+    for entry in std::fs::read_dir(&directory).map_err(|error| format!("无法读取目录：{error}"))? {
+        let entry = entry.map_err(|error| format!("无法读取目录项：{error}"))?;
+        let path = entry.path();
+        let metadata = entry.metadata().map_err(|error| format!("无法读取目录项信息：{error}"))?;
+        entries.push(json!({
+            "name": entry.file_name().to_string_lossy(),
+            "path": path.to_string_lossy(),
+            "isDirectory": metadata.is_dir(),
+            "size": if metadata.is_file() { metadata.len() } else { 0 },
+        }));
+    }
+    entries.sort_by(|left, right| {
+        let left_dir = left.get("isDirectory").and_then(Value::as_bool).unwrap_or(false);
+        let right_dir = right.get("isDirectory").and_then(Value::as_bool).unwrap_or(false);
+        right_dir.cmp(&left_dir).then_with(|| {
+            left.get("name").and_then(Value::as_str).unwrap_or_default()
+                .to_lowercase()
+                .cmp(&right.get("name").and_then(Value::as_str).unwrap_or_default().to_lowercase())
+        })
+    });
+    Ok(json!({ "path": directory.to_string_lossy(), "entries": entries }))
+}
+
+fn browser_roots() -> Vec<Value> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut roots = Vec::new();
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            for (label, relative) in [
+                ("桌面", "Desktop"),
+                ("文档", "Documents"),
+                ("下载", "Downloads"),
+                ("图片", "Pictures"),
+                ("视频", "Videos"),
+                ("音乐", "Music"),
+            ] {
+                let path = PathBuf::from(&profile).join(relative);
+                if path.is_dir() {
+                    roots.push(json!({
+                        "name": label,
+                        "path": path.to_string_lossy(),
+                        "isDirectory": true,
+                        "size": 0,
+                    }));
+                }
+            }
+        }
+        roots.extend(
+            (b'A'..=b'Z')
+                .map(|letter| format!("{}:\\", letter as char))
+                .filter(|path| Path::new(path).is_dir())
+                .map(|path| json!({ "name": path, "path": path, "isDirectory": true, "size": 0 })),
+        );
+        roots
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        vec![json!({ "name": "/", "path": "/", "isDirectory": true, "size": 0 })]
+    }
+}
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserUploadRequest {
+    #[serde(default)]
+    label: String,
+    files: Vec<BrowserUploadFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserUploadFile {
+    path: String,
+    content_base64: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserOutputRequest {
+    #[serde(default)]
+    label: String,
+}
+
+fn create_browser_output(app: &tauri::AppHandle, label: String) -> Result<Value, String> {
+    let root = browser_workspace::create(app, &label)?;
+    Ok(json!({
+        "path": root.to_string_lossy(),
+        "label": if label.trim().is_empty() { "浏览器下载结果".to_string() } else { label },
+        "fileCount": 0,
+        "totalBytes": 0,
+    }))
+}
+
+fn browser_download_response(app: &tauri::AppHandle, request_path: &str) -> Result<(String, String, Vec<u8>), String> {
+    let query = request_path.split_once('?').map(|(_, query)| query).unwrap_or_default();
+    let requested_path = url::form_urlencoded::parse(query.as_bytes())
+        .find_map(|(key, value)| (key == "path").then(|| value.into_owned()))
+        .ok_or_else(|| "缺少下载结果路径".to_string())?;
+    let path = browser_workspace::ensure_browser_workspace_path(app, &requested_path)?;
+    if path.is_file() {
+        let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("result").to_string();
+        let bytes = std::fs::read(&path).map_err(|error| format!("无法读取下载结果：{error}"))?;
+        return Ok((name, "application/octet-stream".to_string(), bytes));
+    }
+    let archive_name = format!("{}.zip", path.file_name().and_then(|value| value.to_str()).unwrap_or("result"));
+    let bytes = zip_directory(&path)?;
+    Ok((archive_name, "application/zip".to_string(), bytes))
+}
+
+fn zip_directory(root: &Path) -> Result<Vec<u8>, String> {
+    let cursor = std::io::Cursor::new(Vec::new());
+    let mut archive = zip::ZipWriter::new(cursor);
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for path in collect_files(root)? {
+        let relative = path.strip_prefix(root).map_err(|error| format!("无法读取下载结果：{error}"))?;
+        let name = relative.to_string_lossy().replace('\\', "/");
+        archive.start_file(name, options).map_err(|error| format!("无法创建下载压缩包：{error}"))?;
+        let mut source = File::open(&path).map_err(|error| format!("无法读取下载结果：{error}"))?;
+        std::io::copy(&mut source, &mut archive).map_err(|error| format!("无法创建下载压缩包：{error}"))?;
+    }
+    archive.finish().map_err(|error| format!("无法完成下载压缩包：{error}"))
+        .map(|cursor| cursor.into_inner())
+}
+
+fn collect_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).map_err(|error| format!("无法读取下载结果：{error}"))? {
+            let path = entry.map_err(|error| format!("无法读取下载结果：{error}"))?.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.file_name().and_then(|value| value.to_str()) != Some(".browser-workspace") {
+                files.push(path);
+            }
+        }
+    }
+    Ok(files)
+}
+
+fn save_browser_upload(app: &tauri::AppHandle, input: BrowserUploadRequest) -> Result<Value, String> {
+    if input.files.is_empty() {
+        return Err("请至少选择一个文件".to_string());
+    }
+    let root = browser_workspace::create(app, &input.label)?;
+    let file_count = input.files.len();
+    let mut total_bytes = 0_usize;
+    for file in input.files {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(file.content_base64)
+            .map_err(|error| format!("浏览器文件内容无法读取：{error}"))?;
+        total_bytes = total_bytes.saturating_add(bytes.len());
+        browser_workspace::write_file(&root, &file.path, &bytes)?;
+    }
+    Ok(json!({
+        "path": root.to_string_lossy(),
+        "label": if input.label.trim().is_empty() {
+            "已同步到本地客户端".to_string()
+        } else {
+            input.label
+        },
+        "fileCount": file_count,
+        "totalBytes": total_bytes,
+    }))
 }
 
 fn handle_command(app: tauri::AppHandle, input: AssistantCommandRequest) -> Result<Value, String> {
@@ -577,3 +841,22 @@ fn write_response(
     );
     stream.write_all(response.as_bytes())
 }
+
+fn write_binary_response(
+    stream: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+    filename: &str,
+    origin: Option<&str>,
+) -> std::io::Result<()> {
+    let origin = origin.unwrap_or("https://api.dyxtoolai.cn");
+    let header = format!(
+        "HTTP/1.1 {status} OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nContent-Disposition: attachment; filename*=UTF-8''{}\r\nAccess-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n",
+        body.len(),
+        url::form_urlencoded::byte_serialize(filename.as_bytes()).collect::<String>(),
+    );
+    stream.write_all(header.as_bytes())?;
+    stream.write_all(body)
+}
+

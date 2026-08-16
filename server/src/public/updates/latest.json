@@ -1,11 +1,11 @@
 {
-  "version": "0.3.38",
-  "notes": "店铺模板独立保存、无水印可上架、标题生成与文件选择优化",
-  "pub_date": "2026-08-12T12:15:15.461Z",
+  "version": "0.3.51",
+  "notes": "修复磁盘根目录返回：可从 D 盘返回本机位置后切换到 C 盘等其他磁盘",
+  "pub_date": "2026-08-16T10:19:43.928Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdW02Tk5zSWZ0SU4xeHhZUmpYbDlxUWpxVms5cjZXVGFjeU1XMm5iQnpUYkhidlFPV0tuZFl2SFRSWjMrYlZZRSt3RFJjaGhFd3p6bitFVFRIMy9GeUlPYlc3OCs4WkFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg2NTM1MjQ1CWZpbGU6T3pvbiBTSlNRXzAuMy4zOF94NjQtc2V0dXAuZXhlClRlMVVNd1hvNEc4SmZXZWVUWGUxOWtwa1hxN0hDeE13Zm9pY1dXTFpRdVVUbmo1MkxLK3FVY29IcGFXaFczbXc0K05RODJxaGR5UVNZS3NHVmNrMERnPT0K",
-      "url": "https://ghfjscfw.oss-cn-hangzhou.aliyuncs.com/releases/windows/0.3.38/Ozon%20SJSQ_0.3.38_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdW02Tk5zSWZ0SUpGWkFMUW5PUjFZT1dPaHZWdVl6K1FZc0s1N3k2MVYvZDZBQUpYVnUvTE4wZ0hLOVJ5aFBBQWc2MGtGeWpPcWgyZnQ0b1FwQzcvUDIxNEcwb0lHRndRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg2ODc1NTYzCWZpbGU6T3pvbiBTSlNRXzAuMy41MV94NjQtc2V0dXAuZXhlClRleUg0TVBQN290ampFdEJMa3hzZis5N1RSN2ZlZ2Nna2pJNUVlQnB4djlpQnV2emlSR1p0VkxrRUZoemlhMkgwMHQyOVFLaGlDdWFtMDd2WVJmNEF3PT0K",
+      "url": "https://ghfjscfw.oss-cn-hangzhou.aliyuncs.com/releases/windows/0.3.51/Ozon%20SJSQ_0.3.51_x64-setup.exe"
     }
   }
 }

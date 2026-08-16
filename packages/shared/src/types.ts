@@ -94,10 +94,13 @@ export interface AppSettings {
   listedUpdateMaxWorkers: number;
   imageProvider: string;
   textProvider: string;
+  titleProvider?: string;
   imageBaseUrl: string;
   textBaseUrl: string;
+  titleBaseUrl?: string;
   imageModel: string;
   textModel: string;
+  titleModel?: string;
   maxWorkers: number;
   maxFolders: number;
   exportExcel: boolean;
@@ -150,6 +153,11 @@ export interface AiSettingsPublic {
   textModel: string;
   textApiKeyStored: boolean;
   textApiKeyMasked?: string;
+  titleProvider: string;
+  titleBaseUrl: string;
+  titleModel: string;
+  titleApiKeyStored: boolean;
+  titleApiKeyMasked?: string;
   imagePromptTemplate: string;
   titlePromptTemplate: string;
   descriptionPromptTemplate: string;
@@ -910,8 +918,11 @@ export interface MaterialsRequest {
   textBaseUrl: string;
   imageProvider: string;
   textProvider: string;
+  titleProvider?: string;
+  titleBaseUrl?: string;
   imageModel: string;
   textModel: string;
+  titleModel?: string;
   imagePromptTemplate: string;
   titlePromptTemplate: string;
   descriptionPromptTemplate: string;

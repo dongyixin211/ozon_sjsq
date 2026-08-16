@@ -7,7 +7,12 @@ export interface UpdateCheckResult {
 }
 
 export async function checkDesktopUpdate(): Promise<UpdateCheckResult> {
-  const update = await check();
+  const update = await check({
+    headers: {
+      "Cache-Control": "no-cache, no-store",
+      Pragma: "no-cache",
+    },
+  });
   return {
     update,
     required: Boolean(update?.body?.includes("[required]")),

@@ -14,6 +14,7 @@ vi.mock("../../lib/api", () => ({
     listJobs: vi.fn().mockResolvedValue([]),
     listJobLogs: vi.fn().mockResolvedValue([]),
     cancelJob: vi.fn().mockResolvedValue(true),
+    startLocalMockupRender: vi.fn(),
     startListingImageRepair: vi.fn(),
     startAutoListing: vi.fn().mockResolvedValue({
       id: "job-auto-listing",
@@ -397,6 +398,62 @@ describe("GalleryManager", () => {
       listingStatus: "pending",
     }));
     expect(api.startAutoListing).not.toHaveBeenCalled();
+  });
+
+  it("does not automatically start local mockup rendering for a cached preparation task", async () => {
+    const shopId = "shop-cached-preparation";
+    const localTemplateId = "local-template-headscarf";
+    const cachedAsset: CloudAsset = {
+      ...baseAsset,
+      id: "22222222-2222-4222-8222-222222222299",
+    };
+    const now = Date.now();
+    window.localStorage.setItem("ozon-sjsq:gallery-local-processing:v1:default", JSON.stringify([{
+      asset: cachedAsset,
+      savedAt: now,
+    }]));
+    window.localStorage.setItem("ozon-sjsq:gallery-preparation-tasks:v1:default", JSON.stringify([{
+      id: "11111111-1111-4111-8111-111111111199",
+      assetIds: [cachedAsset.id],
+      status: "queued",
+      context: {
+        runId: "11111111-1111-4111-8111-111111111199",
+        ratioFamily: "square",
+        productImageRuleId: productImageRule.id,
+        productType: productImageRule.productType,
+        aspectRatio: productImageRule.aspectRatio,
+        mockupTemplateId: mockupTemplate.id,
+        mockupTemplateName: mockupTemplate.name,
+        titlePromptTemplateId: "",
+        titlePromptTemplateName: "test title prompt",
+        titlePrompt: "title for {sku}",
+        shopListingConfigs: [{
+          externalShopId: shopId,
+          shopName: "Cached Shop",
+          localShopId: shopId,
+          localTemplateId,
+          productTemplateId: "cloud-template-headscarf",
+          productTemplateName: "Headscarf",
+          templateProduct: { offer_id: "TEMPLATE", name: "Template", images: [] },
+          autoGenerateBarcode: true,
+          autoUpdateStock: false,
+          autoAddToAction: false,
+        }],
+        shopConfigSnapshots: [],
+        draftsByAssetId: {},
+        createdAt: "2026-08-14T00:00:00.000Z",
+      },
+      createdAt: now,
+      updatedAt: now,
+    }]));
+    const client = createClient([]);
+    mockListingSetup(client, shopId, localTemplateId);
+
+    render(<GalleryManager mode="processing" client={client} shops={[{ id: shopId, externalShopId: shopId, name: "Cached Shop" }]} localShops={[makeLocalShop(shopId, "Cached Shop")]} onMessage={vi.fn()} />);
+
+    await waitFor(() => expect(client.getListingPreferences).toHaveBeenCalled());
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+    expect(api.startLocalMockupRender).not.toHaveBeenCalled();
   });
 
   it("shows mockup thumbnails behind the source image and opens the detail dialog", async () => {

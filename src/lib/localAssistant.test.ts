@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkLocalAssistant, preserveAssistantDuringTransientFailure } from "./localAssistant";
 
-function healthResponse() {
-  return new Response(JSON.stringify({ protocolVersion: 4 }), { status: 200 });
+function healthResponse(protocolVersion = 5) {
+  return new Response(JSON.stringify({ protocolVersion }), { status: 200 });
 }
 
 afterEach(() => {
@@ -10,6 +10,17 @@ afterEach(() => {
 });
 
 describe("checkLocalAssistant", () => {
+  it("keeps protocol 4 assistants connected for the browser workspace", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(healthResponse(4))));
+
+    await expect(checkLocalAssistant()).resolves.toEqual(expect.objectContaining({
+      connected: true,
+      state: "connected",
+      compatible: true,
+      protocolVersion: 4,
+    }));
+  });
+
   it("shares an in-flight health request", async () => {
     let resolve!: (response: Response) => void;
     const pending = new Promise<Response>((next) => {

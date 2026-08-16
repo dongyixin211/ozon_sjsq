@@ -104,27 +104,35 @@ function writeTitlePromptPresetState(state: TitlePromptPresetState) {
 
 function formFromSettings(settings: AppSettings): MaterialFormDraft {
   return {
-    portraitSourceRoot: settings.materialPortraitSourceRoot || settings.defaultSourceRoot,
-    portraitOutputRoot: settings.materialPortraitOutputRoot || settings.defaultOutputRoot,
+    portraitSourceRoot: directoryValue(settings.materialPortraitSourceRoot, settings.defaultSourceRoot),
+    portraitOutputRoot: directoryValue(settings.materialPortraitOutputRoot, settings.defaultOutputRoot),
     watermarkPath: settings.watermarkPath,
     portraitMaxItems: settings.materialPortraitMaxItems || 0,
-    aiUploadRoot: settings.materialPortraitOutputRoot || settings.defaultOutputRoot,
+    aiUploadRoot: directoryValue(settings.materialPortraitOutputRoot, settings.defaultOutputRoot),
     aiImageModel: settings.imageModel || PIXEL_IMAGE_MODEL,
     aiMaxItems: 0,
     aiPrompt: settings.imagePromptTemplate || DEFAULT_IMAGE_PROMPT,
-    titleSourceRoot: settings.materialTitleSourceRoot || settings.defaultSourceRoot,
-    titleOutputRoot: settings.materialTitleOutputRoot || settings.contentRoot,
+    titleSourceRoot: directoryValue(settings.materialTitleSourceRoot, settings.defaultSourceRoot),
+    titleOutputRoot: directoryValue(settings.materialTitleOutputRoot, settings.contentRoot),
     titleMaxItems: settings.materialTitleMaxItems || 0,
-    titleModel: settings.textModel,
+    titleModel: settings.titleModel || settings.textModel,
     titlePrompt: settings.titlePromptTemplate || DEFAULT_TITLE_PROMPT,
-    renameSourceRoot: settings.materialRenameSourceRoot || settings.defaultSourceRoot,
-    renameOutputRoot: settings.materialRenameOutputRoot || settings.defaultOutputRoot,
+    renameSourceRoot: directoryValue(settings.materialRenameSourceRoot, settings.defaultSourceRoot),
+    renameOutputRoot: directoryValue(settings.materialRenameOutputRoot, settings.defaultOutputRoot),
     renamePrefix: settings.materialRenamePrefix,
   };
 }
 
 function textValue(value: unknown, fallback: string) {
   return typeof value === "string" ? value : fallback;
+}
+
+function isAbsoluteWindowsPath(value: unknown): value is string {
+  return typeof value === "string" && /^(?:[A-Za-z]:[\\/]|\\\\)/.test(value.trim());
+}
+
+function directoryValue(value: unknown, fallback: string) {
+  return isAbsoluteWindowsPath(value) ? value.trim() : fallback;
 }
 
 function numberValue(value: unknown, fallback: number) {
@@ -139,7 +147,7 @@ function isPixelProvider(provider: string) {
   return provider.trim().toLowerCase() === "pixel" || provider.trim().toLowerCase() === "cloud-proxy";
 }
 
-function readMaterialForm(settings: AppSettings): MaterialFormDraft {
+export function readMaterialForm(settings: AppSettings): MaterialFormDraft {
   const fallback = formFromSettings(settings);
   if (typeof window === "undefined") {
     return fallback;
@@ -151,21 +159,21 @@ function readMaterialForm(settings: AppSettings): MaterialFormDraft {
     }
     const cached = JSON.parse(raw) as Partial<MaterialFormDraft>;
     return {
-      portraitSourceRoot: textValue(cached.portraitSourceRoot, fallback.portraitSourceRoot),
-      portraitOutputRoot: textValue(cached.portraitOutputRoot, fallback.portraitOutputRoot),
+      portraitSourceRoot: directoryValue(cached.portraitSourceRoot, fallback.portraitSourceRoot),
+      portraitOutputRoot: directoryValue(cached.portraitOutputRoot, fallback.portraitOutputRoot),
       watermarkPath: textValue(cached.watermarkPath, fallback.watermarkPath),
       portraitMaxItems: numberValue(cached.portraitMaxItems, fallback.portraitMaxItems),
-      aiUploadRoot: textValue(cached.aiUploadRoot, fallback.aiUploadRoot),
+      aiUploadRoot: directoryValue(cached.aiUploadRoot, fallback.aiUploadRoot),
       aiImageModel: textValue(cached.aiImageModel, fallback.aiImageModel),
       aiMaxItems: numberValue(cached.aiMaxItems, fallback.aiMaxItems),
       aiPrompt: textValue(cached.aiPrompt, fallback.aiPrompt),
-      titleSourceRoot: textValue(cached.titleSourceRoot, fallback.titleSourceRoot),
-      titleOutputRoot: textValue(cached.titleOutputRoot, fallback.titleOutputRoot),
+      titleSourceRoot: directoryValue(cached.titleSourceRoot, fallback.titleSourceRoot),
+      titleOutputRoot: directoryValue(cached.titleOutputRoot, fallback.titleOutputRoot),
       titleMaxItems: numberValue(cached.titleMaxItems, fallback.titleMaxItems),
       titleModel: textValue(cached.titleModel, fallback.titleModel),
       titlePrompt: textValue(cached.titlePrompt, fallback.titlePrompt),
-      renameSourceRoot: textValue(cached.renameSourceRoot, fallback.renameSourceRoot),
-      renameOutputRoot: textValue(cached.renameOutputRoot, fallback.renameOutputRoot),
+      renameSourceRoot: directoryValue(cached.renameSourceRoot, fallback.renameSourceRoot),
+      renameOutputRoot: directoryValue(cached.renameOutputRoot, fallback.renameOutputRoot),
       renamePrefix: textValue(cached.renamePrefix, fallback.renamePrefix),
     };
   } catch {
@@ -482,10 +490,13 @@ export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props
       watermarkPath: isPortrait ? watermarkPath : undefined,
       imageBaseUrl: currentSettings.imageBaseUrl,
       textBaseUrl: currentSettings.textBaseUrl,
+      titleBaseUrl: currentSettings.titleBaseUrl || currentSettings.textBaseUrl,
       imageProvider: currentSettings.imageProvider,
       textProvider: currentSettings.textProvider,
+      titleProvider: currentSettings.titleProvider || currentSettings.textProvider,
       imageModel: currentSettings.imageModel || aiImageModel || PIXEL_IMAGE_MODEL,
       textModel: currentSettings.textModel || titleModel,
+      titleModel: currentSettings.titleModel || titleModel || currentSettings.textModel,
       imagePromptTemplate: isAiImage ? currentSettings.imagePromptTemplate || aiPrompt : "",
       titlePromptTemplate: isTitle ? titlePrompt : currentSettings.titlePromptTemplate || titlePrompt,
       descriptionPromptTemplate: isTitle ? "" : currentSettings.descriptionPromptTemplate,
@@ -659,14 +670,8 @@ export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props
             <label>标题输出目录</label>
             <PathInput value={titleOutputRoot} onChange={setTitleOutputRoot} placeholder="选择标题输出目录" />
           </div>
-          <div className="field">
-            <label>AI 接口</label>
-            <input value={textProviderLabel} readOnly />
-          </div>
-          <div className="field">
-            <label>AI 模型</label>
-            <input value={settings.textModel || titleModel} readOnly />
-          </div>
+
+
           <div className="field">
             <label>数量上限 (0=不限)</label>
             <input type="number" min={0} value={titleMaxItems} onChange={(event) => setTitleMaxItems(Number(event.target.value))} />

@@ -96,6 +96,10 @@ const aiSettingsSchema = z.object({
     textBaseUrl: z.string().url(),
     textModel: z.string().min(1).max(120),
     textApiKey: z.string().optional(),
+    titleProvider: z.string().min(1).max(80).optional(),
+    titleBaseUrl: z.string().url().optional(),
+    titleModel: z.string().min(1).max(120).optional(),
+    titleApiKey: z.string().optional(),
     imagePromptTemplate: z.string().max(8000).default(""),
     titlePromptTemplate: z.string().max(8000).default(""),
     descriptionPromptTemplate: z.string().max(8000).default(""),
@@ -363,6 +367,7 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
         const body = aiSettingsSchema.parse(request.body);
         const nextImageApiKey = normalizeOptionalSecret(body.imageApiKey);
         const nextTextApiKey = normalizeOptionalSecret(body.textApiKey);
+        const nextTitleApiKey = normalizeOptionalSecret(body.titleApiKey);
         await pool.query(`
       INSERT INTO ai_settings (
         id,
@@ -374,6 +379,10 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
         text_base_url,
         text_model,
         text_api_key,
+        title_provider,
+        title_base_url,
+        title_model,
+        title_api_key,
         image_prompt_template,
         title_prompt_template,
         description_prompt_template,
@@ -392,6 +401,10 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
         $9,
         $10,
         $11,
+        NULLIF($12, ''),
+        $13,
+        $14,
+        $15,
         now()
       )
       ON CONFLICT (id) DO UPDATE
@@ -403,6 +416,10 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
           text_base_url = EXCLUDED.text_base_url,
           text_model = EXCLUDED.text_model,
           text_api_key = COALESCE(EXCLUDED.text_api_key, ai_settings.text_api_key),
+          title_provider = EXCLUDED.title_provider,
+          title_base_url = EXCLUDED.title_base_url,
+          title_model = EXCLUDED.title_model,
+          title_api_key = COALESCE(EXCLUDED.title_api_key, ai_settings.title_api_key),
           image_prompt_template = EXCLUDED.image_prompt_template,
           title_prompt_template = EXCLUDED.title_prompt_template,
           description_prompt_template = EXCLUDED.description_prompt_template,
@@ -416,6 +433,10 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
             body.textBaseUrl.trim().replace(/\/+$/, ""),
             body.textModel.trim(),
             nextTextApiKey,
+            (body.titleProvider || body.textProvider).trim(),
+            (body.titleBaseUrl || body.textBaseUrl).trim().replace(/\/+$/, ""),
+            (body.titleModel || body.textModel).trim(),
+            nextTitleApiKey,
             body.imagePromptTemplate,
             body.titlePromptTemplate,
             body.descriptionPromptTemplate,
@@ -1255,7 +1276,7 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
         const query = z.object({
             limit: z.coerce.number().int().min(1).max(100).default(20),
             offset: z.coerce.number().int().min(0).default(0),
-            action: z.enum(["all", "role_change", "feature_grant", "feature_revoke"]).default("all"),
+            action: z.enum(["all", "role_change", "feature_grant", "feature_revoke", "ai_call"]).default("all"),
         }).parse(request.query);
 
         const values: unknown[] = [];

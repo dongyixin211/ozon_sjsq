@@ -12,7 +12,8 @@ export interface LocalAssistantStatus {
 }
 
 const LOCAL_ASSISTANT_URL = "http://127.0.0.1:17641";
-export const LOCAL_ASSISTANT_PROTOCOL_VERSION = 4;
+export const LOCAL_ASSISTANT_PROTOCOL_VERSION = 5;
+const COMPATIBLE_LOCAL_ASSISTANT_PROTOCOL_VERSIONS = new Set([4, LOCAL_ASSISTANT_PROTOCOL_VERSION]);
 export const LOCAL_ASSISTANT_DEEP_LINK = "ozon-sjsq://open";
 const NORMAL_HEALTH_TIMEOUT_MS = 10_000;
 const ASSISTANT_TRANSIENT_FAILURE_LIMIT = 5;
@@ -90,7 +91,7 @@ async function probeLocalAssistant(timeoutMs = 1200): Promise<LocalAssistantStat
     }
     const data = await response.json();
     const protocolVersion = Number(data.protocolVersion ?? 0);
-    const compatible = protocolVersion === LOCAL_ASSISTANT_PROTOCOL_VERSION;
+    const compatible = COMPATIBLE_LOCAL_ASSISTANT_PROTOCOL_VERSIONS.has(protocolVersion);
     return {
       connected: true,
       state: compatible ? "connected" : "incompatible",

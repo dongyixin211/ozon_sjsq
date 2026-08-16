@@ -637,10 +637,16 @@ pub struct MaterialsRequest {
     pub watermark_path: Option<String>,
     pub image_base_url: String,
     pub text_base_url: String,
+    #[serde(default)]
+    pub title_base_url: Option<String>,
     pub image_provider: String,
     pub text_provider: String,
+    #[serde(default)]
+    pub title_provider: Option<String>,
     pub image_model: String,
     pub text_model: String,
+    #[serde(default)]
+    pub title_model: Option<String>,
     pub image_prompt_template: String,
     pub title_prompt_template: String,
     pub description_prompt_template: String,
