@@ -1279,6 +1279,13 @@ fn order_posting_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrderPost
         image_url: row.get(13)?,
         sales_amount: row.get(14)?,
         currency_code: row.get(15)?,
+        category: None,
+        product_cost: None,
+        finance_fees: None,
+        finance_status: None,
+        estimated_gross_profit: None,
+        actual_profit: None,
+        profit_rate: None,
         raw_json,
         synced_at: row.get(17)?,
         downloaded_at: row.get(18)?,
@@ -1380,6 +1387,7 @@ fn job_kind_to_str(value: JobKind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::models::ListingMaintenanceActionConfig;
     use serde_json::json;
 
     #[test]
@@ -1405,6 +1413,49 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+#[test]
+    fn shop_maintenance_action_cost_roundtrips() {
+        let path = std::env::temp_dir().join(format!("ozon-sjsq-test-{}.sqlite3", Uuid::new_v4()));
+        let db = Database::open_at(path.clone()).unwrap();
+        let saved = db
+            .save_shop(ShopDraft {
+                id: None,
+                name: "成本测试店铺".into(),
+                client_id: "cost-test-client".into(),
+                api_key: None,
+                oss_access_key_id: None,
+                oss_access_key_secret: None,
+                oss_bucket: None,
+                oss_endpoint: None,
+                oss_public_domain: None,
+                watermark_path: None,
+                shop_role: Some("main".into()),
+                follows_shop_id: None,
+                follow_warehouse_id: None,
+                maintenance_warehouse_id: None,
+                maintenance_stock: Some(50),
+                maintenance_stock_enabled: true,
+                maintenance_barcode_enabled: true,
+                maintenance_action_enabled: true,
+                maintenance_interval_minutes: Some(5),
+                maintenance_action_configs: vec![ListingMaintenanceActionConfig {
+                    category_id: 301,
+                    category_name: Some("头巾".into()),
+                    action_id: 1977747,
+                    action_title: Some("活动".into()),
+                    action_price: "26".into(),
+                    action_stock: 50,
+                    unit_cost: Some(16.0),
+                }],
+                enabled: true,
+            })
+            .unwrap();
+
+        let loaded = db.get_shop(&saved.id).unwrap();
+        assert_eq!(loaded.maintenance_action_configs[0].unit_cost, Some(16.0));
+
+        let _ = std::fs::remove_file(path);
+    }
     #[test]
     fn follower_reuses_main_shop_oss() {
         let path = std::env::temp_dir().join(format!("ozon-sjsq-test-{}.sqlite3", Uuid::new_v4()));

@@ -128,9 +128,9 @@ fn cloud_upload_error_message(status: reqwest::StatusCode, body: &str) -> String
         .map(str::trim)
         .filter(|value| !value.is_empty());
     if code == "GALLERY_STORAGE_LIMIT_EXCEEDED" {
-        return message
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| "云图库容量不足：请先清理旧的批量上架图片或联系管理员扩容。".to_string());
+        return message.map(ToOwned::to_owned).unwrap_or_else(|| {
+            "云图库容量不足：请先清理旧的批量上架图片或联系管理员扩容。".to_string()
+        });
     }
     if code == "AUTH_REQUIRED" || code == "AUTH_EXPIRED" {
         return "云端登录已失效，请重新登录后再进行统一 OSS 上架。".to_string();
@@ -365,15 +365,16 @@ async fn process_upload_row(
         } else {
             image.clone()
         };
-        let compressed_path = match media::create_compressed_upload_copy(&upload_source, upload_temp_root) {
-            Ok(path) => path,
-            Err(error) => {
-                if watermark_path.is_some() {
-                    let _ = tokio::fs::remove_file(&upload_source).await;
+        let compressed_path =
+            match media::create_compressed_upload_copy(&upload_source, upload_temp_root) {
+                Ok(path) => path,
+                Err(error) => {
+                    if watermark_path.is_some() {
+                        let _ = tokio::fs::remove_file(&upload_source).await;
+                    }
+                    return Err(error);
                 }
-                return Err(error);
-            }
-        };
+            };
         let compressed_filename = compressed_path
             .file_name()
             .and_then(|name| name.to_str())
@@ -382,7 +383,10 @@ async fn process_upload_row(
         jobs.log(
             job_id,
             "info",
-            &format!("{} upload compressed image: {}", row.sku, compressed_filename),
+            &format!(
+                "{} upload compressed image: {}",
+                row.sku, compressed_filename
+            ),
         );
         let upload_result = uploader
             .upload_file(&compressed_path, &row.sku, &compressed_filename)
@@ -1377,7 +1381,6 @@ mod tests {
         assert!(CloudListingImageUploader::new("", "token").is_err());
         assert!(CloudListingImageUploader::new("https://api.example.com", " ").is_err());
     }
-
 
     #[test]
     fn cloud_upload_error_explains_storage_quota_breakdown() {

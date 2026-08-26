@@ -8,6 +8,7 @@ const upsertShopSchema = z.object({
   externalShopId: z.string().min(1).max(120),
   name: z.string().min(1).max(120),
   ozonClientId: z.string().max(120).optional(),
+  categoryCosts: z.array(z.object({ category: z.string().trim().min(1).max(300), unitCost: z.coerce.number().min(0) })).default([]),
 });
 
 export async function shopRoutes(app: FastifyInstance) {
@@ -39,6 +40,17 @@ export async function shopRoutes(app: FastifyInstance) {
       `,
       [newId(), request.currentUser!.id, body.externalShopId, body.name, body.ozonClientId ?? null],
     );
+    for (const cost of body.categoryCosts) {
+      await pool.query(
+        `
+        INSERT INTO shop_category_costs (id, user_id, shop_id, category, unit_cost)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (user_id, shop_id, category)
+        DO UPDATE SET unit_cost = excluded.unit_cost, updated_at = now()
+        `,
+        [newId(), request.currentUser!.id, result.rows[0].id, cost.category, cost.unitCost],
+      );
+    }
     return { ok: true, shop: result.rows[0] };
   });
 }

@@ -1,14 +1,20 @@
-import { KeyRound, LogIn, RefreshCw, ShieldCheck } from "lucide-react";
+import { ExternalLink, KeyRound, LogIn, RefreshCw, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { AppSettings, CloudUser } from "@shared/types";
 import { api } from "../../lib/api";
-import { clearCloudToken, createCloudClient, getCloudToken, setCloudToken } from "../../lib/cloudApi";
+import { clearCloudToken, createCloudClient, getCloudToken, setCloudToken, type AlipayPlan, type AlipayPaymentStatus, type MembershipPlanCode } from "../../lib/cloudApi";
 
 interface Props {
   settings: AppSettings;
 }
 
 type AuthMode = "login" | "register";
+
+const fallbackPlans: AlipayPlan[] = [
+  { code: "monthly", label: "月卡", days: 31, amountCents: 6900, amount: "69.00" },
+  { code: "quarterly", label: "季卡", days: 92, amountCents: 17900, amount: "179.00" },
+  { code: "yearly", label: "年卡", days: 365, amountCents: 66900, amount: "669.00" },
+];
 
 export function LicensePage({ settings }: Props) {
   const client = useMemo(() => createCloudClient(settings.cloudApiBaseUrl), [settings.cloudApiBaseUrl]);
@@ -18,6 +24,10 @@ export function LicensePage({ settings }: Props) {
   const [licenseKey, setLicenseKey] = useState("");
   const [redeemKey, setRedeemKey] = useState("");
   const [user, setUser] = useState<CloudUser | null>(null);
+  const [plans, setPlans] = useState<AlipayPlan[]>(fallbackPlans);
+  const [pendingPaymentId, setPendingPaymentId] = useState("");
+  const [paymentStatus, setPaymentStatus] = useState<AlipayPaymentStatus | null>(null);
+  const [paymentHistory, setPaymentHistory] = useState<AlipayPaymentStatus[]>([]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -26,6 +36,8 @@ export function LicensePage({ settings }: Props) {
   useEffect(() => {
     if (!signedIn) return;
     refreshMe().catch((error) => setMessage(readableError(error)));
+    client.getAlipayPlans().then((result) => setPlans(result.plans)).catch(() => undefined);
+    client.listAlipayPaymentHistory().then((result) => setPaymentHistory(result.payments)).catch(() => undefined);
   }, [signedIn, settings.cloudApiBaseUrl]);
 
   const refreshMe = async () => {
@@ -74,6 +86,52 @@ export function LicensePage({ settings }: Props) {
     }
   };
 
+  const startPayment = async (plan: MembershipPlanCode) => {
+    setLoading(true);
+    setMessage("");
+    try {
+      const result = await client.createAlipayPayment(plan);
+      setPendingPaymentId(result.paymentId);
+      setPaymentStatus({
+        id: result.paymentId,
+        plan: result.plan,
+        planLabel: result.planLabel,
+        amountCents: result.amountCents,
+        amount: result.amount,
+        status: "pending",
+        outTradeNo: result.outTradeNo,
+        alipayTradeNo: null,
+        paidAt: null,
+        createdAt: new Date().toISOString(),
+      });
+      await api.openUrl(result.payUrl);
+      setMessage(`已打开支付宝收银台：${result.planLabel} ¥${result.amount}。付款后点击“刷新支付状态”。`);
+    } catch (error) {
+      setMessage(readableError(error));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const refreshPaymentStatus = async () => {
+    if (!pendingPaymentId) return;
+    setLoading(true);
+    try {
+      const result = await client.getAlipayPaymentStatus(pendingPaymentId);
+      setPaymentStatus(result.payment);
+      if (result.payment.status === "paid") {
+        await refreshMe();
+        setMessage(`支付成功，${result.payment.planLabel} 已开通至 ${formatDate(result.payment.paidAt ?? new Date().toISOString())}。`);
+      } else {
+        setMessage("暂未收到支付宝成功通知，请完成付款后再刷新。");
+      }
+    } catch (error) {
+      setMessage(readableError(error));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const redeem = async () => {
     if (!redeemKey.trim()) {
       setMessage("请先填写兑换密钥。");
@@ -96,6 +154,44 @@ export function LicensePage({ settings }: Props) {
   return (
     <div className="content-grid">
       {message ? <section className="panel"><span className={isErrorMessage(message) ? "badge warn" : "badge"}>{message}</span></section> : null}
+
+      {signedIn ? (
+        <section className="panel">
+          <div className="panel-header">
+            <div>
+              <h2>会员订阅</h2>
+              <p className="muted">当前仅管理员和测试用户开放，点击套餐后将在浏览器打开支付宝收银台。</p>
+            </div>
+            <ShieldCheck size={20} className="ok-icon" />
+          </div>
+          <div className="metric-grid">
+            {plans.map((plan) => (
+              <div className="metric-card" key={plan.code}>
+                <span>{plan.label}</span>
+                <strong>¥{plan.amount}</strong>
+                <small>{plan.days} 天</small>
+                <button className="primary-button" disabled={loading} onClick={() => startPayment(plan.code)}>
+                  <ExternalLink size={15} /> 打开支付宝付款
+                </button>
+              </div>
+            ))}
+          </div>
+          {paymentStatus ? (
+            <div className="toolbar" style={{ marginTop: 16 }}>
+              <span className={paymentStatus.status === "paid" ? "badge" : "badge neutral"}>
+                订单 {paymentStatus.outTradeNo}：{paymentStatus.status === "paid" ? "已支付" : "待支付"}
+              </span>
+              <button className="secondary-button" disabled={loading} onClick={refreshPaymentStatus}>
+                <RefreshCw size={15} className={loading ? "spin-icon" : undefined} /> 刷新支付状态
+              </button>
+            </div>
+          ) : null}
+          <div className="panel" style={{ marginTop: 16 }}>
+            <div className="panel-header"><h3>充值记录</h3><button className="secondary-button" disabled={loading} onClick={() => client.listAlipayPaymentHistory().then((result) => setPaymentHistory(result.payments))}>刷新</button></div>
+            {paymentHistory.length ? <div className="table-wrap"><table><thead><tr><th>套餐</th><th>金额</th><th>状态</th><th>时间</th><th>交易号</th></tr></thead><tbody>{paymentHistory.map((payment) => <tr key={payment.id}><td>{payment.planLabel}</td><td>¥{payment.amount}</td><td>{payment.status}</td><td>{formatDate(payment.paidAt ?? payment.createdAt)}</td><td>{payment.alipayTradeNo ?? payment.outTradeNo}</td></tr>)}</tbody></table></div> : <p className="muted">暂无充值记录</p>}
+          </div>
+        </section>
+      ) : null}
 
       <section className="panel license-panel">
         <div className="panel-header">

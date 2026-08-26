@@ -32,6 +32,7 @@ import { shopRoutes } from "./routes/shop-routes.js";
 import { galleryRoutes } from "./routes/gallery-routes.js";
 import { mockupRoutes } from "./routes/mockup-routes.js";
 import { orderRoutes } from "./routes/order-routes.js";
+import { paymentRoutes } from "./routes/payment-routes.js";
 import { productCatalogRoutes } from "./routes/product-catalog-routes.js";
 import { taskRoutes } from "./routes/task-routes.js";
 
@@ -48,6 +49,13 @@ import { getMockupTemplateRoot } from "./mockup-template-service.js";
 
 export async function buildApp() {
   const app = Fastify({ logger: logger });
+  app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_request, body, done) => {
+    try {
+      done(null, Object.fromEntries(new URLSearchParams(String(body))));
+    } catch (error) {
+      done(error as Error, undefined);
+    }
+  });
 
   // ── 1. Core middleware ──
   registerRequestTracer(app);
@@ -170,6 +178,7 @@ export async function buildApp() {
   await app.register(galleryRoutes);
   await app.register(mockupRoutes);
   await app.register(orderRoutes);
+  await app.register(paymentRoutes);
   await app.register(productCatalogRoutes);
   await app.register(taskRoutes);
 

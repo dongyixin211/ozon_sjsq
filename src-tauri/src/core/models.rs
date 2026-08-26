@@ -71,6 +71,8 @@ pub struct ListingMaintenanceActionConfig {
     pub action_title: Option<String>,
     pub action_price: String,
     pub action_stock: i64,
+    #[serde(default)]
+    pub unit_cost: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -582,6 +584,13 @@ pub struct OrderPostingRow {
     pub image_url: Option<String>,
     pub sales_amount: Option<f64>,
     pub currency_code: Option<String>,
+    pub category: Option<String>,
+    pub product_cost: Option<f64>,
+    pub finance_fees: Option<f64>,
+    pub finance_status: Option<String>,
+    pub estimated_gross_profit: Option<f64>,
+    pub actual_profit: Option<f64>,
+    pub profit_rate: Option<f64>,
     pub synced_at: Option<String>,
     pub downloaded_at: Option<String>,
     pub download_output_path: Option<String>,

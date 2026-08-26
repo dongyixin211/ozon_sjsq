@@ -1,4 +1,4 @@
-﻿use crate::core::db::{AutoListingSchedulerRecord, Database};
+use crate::core::db::{AutoListingSchedulerRecord, Database};
 use crate::core::models::{
     AutoListingRequest, JobKind, JobStatus, LocalMockupRenderAssetInput, LocalMockupRenderRequest,
 };
@@ -404,7 +404,12 @@ impl AutoListingScheduler {
         plan_id: Option<&str>,
     ) -> Result<SchedulerStatus, String> {
         self.restore_sessions();
-        if !self.sessions.lock().map_err(|_| "scheduler sessions poisoned".to_string())?.contains_key(account_id) {
+        if !self
+            .sessions
+            .lock()
+            .map_err(|_| "scheduler sessions poisoned".to_string())?
+            .contains_key(account_id)
+        {
             return Err("自动上品登录会话不存在，请重新登录云端账号".into());
         }
         self.tick_account(app, account_id, plan_id, true).await;
@@ -570,8 +575,8 @@ impl AutoListingScheduler {
         let plans_value = self
             .cloud(&session, Method::GET, "/gallery/auto-listing/plans", None)
             .await?;
-        let plans: Vec<CloudPlan> =
-            parse_top_level_vec(plans_value.get("plans")).context("瑙ｆ瀽鑷姩涓婂搧鏂规澶辫触")?;
+        let plans: Vec<CloudPlan> = parse_top_level_vec(plans_value.get("plans"))
+            .context("瑙ｆ瀽鑷姩涓婂搧鏂规澶辫触")?;
         let active_plan_id = if only_plan_id.is_none() {
             self.records()?
                 .into_iter()
@@ -648,8 +653,8 @@ impl AutoListingScheduler {
                 None,
             )
             .await?;
-        let runs: Vec<CloudRun> =
-            parse_top_level_vec(runs_value.get("runs")).context("瑙ｆ瀽鑷姩涓婂搧杩愯璁板綍澶辫触")?;
+        let runs: Vec<CloudRun> = parse_top_level_vec(runs_value.get("runs"))
+            .context("瑙ｆ瀽鑷姩涓婂搧杩愯璁板綍澶辫触")?;
         let executing = runs
             .iter()
             .find(|run| matches!(run.status.as_str(), "preparing" | "submitting"));
@@ -798,7 +803,7 @@ impl AutoListingScheduler {
                 .iter()
                 .find_map(|item| item.batch_id.clone())
             {
-            return self
+                return self
                     .start_or_reconcile_batch(app, session, plan, &run, &batch_id, record)
                     .await;
             }
@@ -960,7 +965,9 @@ impl AutoListingScheduler {
             reserved
                 .iter()
                 .find(|assignment| assignment.id == *assignment_id)
-                .is_some_and(|assignment| accepted_source_asset_ids.contains(assignment.source_asset_id.as_str()))
+                .is_some_and(|assignment| {
+                    accepted_source_asset_ids.contains(assignment.source_asset_id.as_str())
+                })
         });
         if successful_assignment_ids.is_empty() {
             record.local_job_id = None;
@@ -1114,7 +1121,11 @@ impl AutoListingScheduler {
             .as_array()
             .is_some_and(|items| !items.is_empty())
         {
-            let updates = record.pending_progress.as_array().cloned().unwrap_or_default();
+            let updates = record
+                .pending_progress
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
             for chunk in updates.chunks(200) {
                 self.cloud(
                     session,
@@ -1384,7 +1395,6 @@ mod tests {
         assert!(run.assignments.is_empty());
     }
 
-
     #[test]
     fn top_level_cloud_arrays_treat_missing_and_null_as_empty() {
         let missing: Vec<CloudRun> = parse_top_level_vec(None).unwrap();
@@ -1549,9 +1559,13 @@ mod tests {
     }
     #[test]
     fn empty_auto_listing_batch_error_is_recoverable() {
-        assert!(is_empty_auto_listing_batch_error(&anyhow!("AUTO_LISTING_NO_NEW_ASSETS")));
+        assert!(is_empty_auto_listing_batch_error(&anyhow!(
+            "AUTO_LISTING_NO_NEW_ASSETS"
+        )));
         assert!(is_empty_auto_listing_batch_error(&anyhow!("\u{672c}\u{6279}\u{6b21}\u{7d20}\u{6750}\u{5747}\u{5df2}\u{5728}\u{5bf9}\u{5e94}\u{5e97}\u{94fa}\u{5b58}\u{5728}\u{ff0c}\u{5df2}\u{8df3}\u{8fc7}\u{91cd}\u{590d}\u{53d1}\u{5e03}")));
-        assert!(!is_empty_auto_listing_batch_error(&anyhow!("listing batch id missing")));
+        assert!(!is_empty_auto_listing_batch_error(&anyhow!(
+            "listing batch id missing"
+        )));
     }
     #[test]
     fn terminal_auto_listing_run_status_is_cleared() {
@@ -1559,9 +1573,6 @@ mod tests {
         assert!(is_terminal_run_status("failed"));
         assert!(!is_terminal_run_status("preparing"));
     }
-
-
-
 
     #[test]
     fn restart_recovers_checkpoint_before_reserving() {
@@ -1575,4 +1586,3 @@ mod tests {
         );
     }
 }
-

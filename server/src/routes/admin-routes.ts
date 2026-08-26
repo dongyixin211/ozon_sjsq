@@ -58,7 +58,7 @@ const galleryAssetMutationSchema = z.object({
     generatedTitle: z.string().trim().max(500).nullable().optional(),
 });
 const overviewQuerySchema = z.object({
-    period: z.enum(["7d", "30d", "1y", "all"]).default("7d"),
+    period: z.enum(["today", "7d", "30d", "1y", "all"]).default("today"),
 });
 const adminDateStringSchema = z.union([
     z.literal(""),
@@ -250,7 +250,7 @@ app.post("/admin/license-keys/:keyId/restore", { preHandler: requireAdminSession
 app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) => {
         const query = overviewQuerySchema.parse(request.query);
         const orderWhere = orderPeriodWhere(query.period);
-        const [userStats, keyStats, galleryStats, orderStats, userOrderStats, recentUsers, recentKeys] = await Promise.all([
+        const [userStats, keyStats, galleryStats, orderStats, userOrderStats, userResourceStats, recentUsers, recentKeys] = await Promise.all([
             pool.query(`
         SELECT
           count(*)::int AS total_users,
@@ -274,7 +274,8 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
           count(*)::int AS total_assets,
           COALESCE(sum(size_bytes), 0)::bigint AS total_asset_bytes,
           count(DISTINCT sku)::int AS asset_skus,
-          count(*) FILTER (WHERE created_at >= now() - interval '7 days')::int AS new_assets_7d
+          count(*) FILTER (WHERE created_at >= now() - interval '7 days')::int AS new_assets_7d,
+          COALESCE((SELECT sum(period_assets.size_bytes) FROM gallery_assets period_assets WHERE period_assets.deleted_at IS NULL AND period_assets.created_at >= $1 AND NOT EXISTS (SELECT 1 FROM gallery_mockup_results period_mr WHERE period_mr.result_asset_id = period_assets.id)), 0)::bigint AS period_oss_bytes
         FROM gallery_assets
         WHERE deleted_at IS NULL
           AND NOT EXISTS (
@@ -282,11 +283,14 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
             FROM gallery_mockup_results mr
             WHERE mr.result_asset_id = gallery_assets.id
           )
-      `),
+      `, [overviewPeriodStart(query.period)]),
             pool.query(`
         SELECT
           count(*)::int AS total_orders,
           COALESCE(sum(sales_amount), 0)::numeric(14, 2) AS total_sales,
+           COALESCE(sum(product_cost), 0)::numeric(14, 2) AS total_product_cost,
+           COALESCE(sum(estimated_gross_profit), 0)::numeric(14, 2) AS total_estimated_profit,
+           COALESCE(sum(actual_profit), 0)::numeric(14, 2) AS total_actual_profit,
           count(DISTINCT user_id)::int AS ordering_users,
           count(DISTINCT external_shop_id)::int AS ordering_shops
         FROM order_postings o
@@ -299,14 +303,42 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
           u.display_name,
           count(o.id)::int AS order_count,
           COALESCE(sum(o.sales_amount), 0)::numeric(14, 2) AS sales_amount,
-          max(o.in_process_at) AS last_order_at
+           COALESCE(sum(o.product_cost), 0)::numeric(14, 2) AS product_cost,
+           COALESCE(sum(o.estimated_gross_profit), 0)::numeric(14, 2) AS estimated_profit,
+           COALESCE(sum(o.actual_profit), 0)::numeric(14, 2) AS actual_profit,
+           max(o.in_process_at) AS last_order_at
         FROM order_postings o
         JOIN users u ON u.id = o.user_id
         ${orderWhere.sql}
         GROUP BY u.id, u.phone, u.display_name
         ORDER BY sales_amount DESC, order_count DESC, last_order_at DESC NULLS LAST
         LIMIT 20
-      `),
+      `, orderWhere.values),
+            pool.query(`
+        SELECT
+          u.id,
+          u.phone,
+          u.display_name,
+          count(DISTINCT s.id)::int AS shop_count,
+          count(DISTINCT le.source_sku)::int AS listed_product_count,
+          COALESCE(asset_usage.current_oss_bytes, 0)::bigint AS current_oss_bytes,
+          COALESCE(asset_usage.period_oss_bytes, 0)::bigint AS period_oss_bytes
+        FROM users u
+        LEFT JOIN shops s ON s.user_id = u.id
+        LEFT JOIN shop_listing_events le ON le.user_id = u.id
+          AND COALESCE(le.listed_at, le.created_at) >= $1
+        LEFT JOIN LATERAL (
+          SELECT
+            COALESCE(sum(a.size_bytes) FILTER (WHERE a.deleted_at IS NULL), 0)::bigint AS current_oss_bytes,
+            COALESCE(sum(a.size_bytes) FILTER (WHERE a.created_at >= $1), 0)::bigint AS period_oss_bytes
+          FROM gallery_assets a
+          WHERE a.uploaded_by_user_id = u.id
+            AND NOT EXISTS (SELECT 1 FROM gallery_mockup_results mr WHERE mr.result_asset_id = a.id)
+        ) asset_usage ON TRUE
+        GROUP BY u.id, u.phone, u.display_name, asset_usage.current_oss_bytes, asset_usage.period_oss_bytes
+        ORDER BY period_oss_bytes DESC, listed_product_count DESC, u.created_at DESC
+        LIMIT 50
+      `, [overviewPeriodStart(query.period)]),
             pool.query(`
         SELECT id, phone, display_name, membership_plan, membership_expires_at, created_at
         FROM users
@@ -338,6 +370,7 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
             },
             orderPeriod: query.period,
             userOrderStats: userOrderStats.rows,
+            userResourceStats: userResourceStats.rows,
             recentUsers: recentUsers.rows,
             recentKeys: recentKeys.rows,
         };
@@ -584,6 +617,12 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
             return { ok: true, deletedAssetCount: assetResult.rowCount ?? 0 };
         });
     });
+    app.get("/admin/membership-payments", { preHandler: requireAdminSession }, async (request) => {
+        const query = paginationSchema.parse(request.query);
+        const [rows, count] = await Promise.all([pool.query(`SELECT p.id, u.phone, u.display_name, p.plan, p.amount_cents, p.status, p.out_trade_no, p.alipay_trade_no, p.paid_at, p.created_at FROM membership_payment_orders p JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC LIMIT $1 OFFSET $2`, [query.limit, query.offset]), pool.query(`SELECT count(*)::int AS total FROM membership_payment_orders`)]);
+        return { ok: true, payments: rows.rows.map((row) => ({ ...row, amount: (Number(row.amount_cents) / 100).toFixed(2) })), total: count.rows[0]?.total ?? 0, limit: query.limit, offset: query.offset };
+    });
+
     app.get("/admin/users", { preHandler: requireAdminSession }, async (request) => {
         const query = usersQuerySchema.parse(request.query);
         const values = [];
@@ -982,7 +1021,10 @@ app.get("/admin/overview", { preHandler: requireAdminSession }, async (request) 
         SELECT
           count(*)::int AS order_count,
           COALESCE(sum(o.sales_amount), 0)::numeric(14, 2) AS sales_amount,
-          max(o.in_process_at) AS last_order_at
+           COALESCE(sum(o.product_cost), 0)::numeric(14, 2) AS product_cost,
+           COALESCE(sum(o.estimated_gross_profit), 0)::numeric(14, 2) AS estimated_profit,
+           COALESCE(sum(o.actual_profit), 0)::numeric(14, 2) AS actual_profit,
+           max(o.in_process_at) AS last_order_at
         FROM order_postings o
         WHERE fa.sku = ANY(o.offer_ids)
       ) os ON TRUE
@@ -1342,6 +1384,11 @@ function orderDateRangeWhere(dateFrom, dateTo, period, startIndex = 0) {
         };
     }
     return orderPeriodWhere(period, startIndex);
+}
+function overviewPeriodStart(period) {
+    if (period === "all") return new Date(0).toISOString();
+    if (period === "today") return adminDateStart(todayInAdminTimezone()).toISOString();
+    return new Date(Date.now() - (period === "7d" ? 7 : period === "30d" ? 30 : 365) * 24 * 60 * 60 * 1000).toISOString();
 }
 function orderPeriodWhere(period, startIndex = 0) {
     if (period === "all") {

@@ -47,6 +47,10 @@ export interface CloudClient {
   login: (input: LoginInput) => Promise<AuthResult>;
   register: (input: RegisterInput) => Promise<AuthResult>;
   redeemLicense: (licenseKey: string) => Promise<{ ok: boolean; membership: { plan: string; planLabel: string; expiresAt: string } }>;
+  getAlipayPlans: () => Promise<{ ok: boolean; plans: AlipayPlan[] }>;
+  createAlipayPayment: (plan: MembershipPlanCode) => Promise<AlipayPaymentCreation>;
+  getAlipayPaymentStatus: (paymentId: string) => Promise<{ ok: boolean; payment: AlipayPaymentStatus }>;
+  listAlipayPaymentHistory: () => Promise<{ ok: boolean; payments: AlipayPaymentStatus[] }>;
   getAiSettings: () => Promise<{ ok: boolean; settings: AiSettingsPublic }>;
   listShops: () => Promise<{ ok: boolean; shops: CloudShop[] }>;
   upsertShop: (shop: CloudShopDraft) => Promise<{ ok: boolean; shop: CloudShop }>;
@@ -280,6 +284,40 @@ export interface AuthResult {
   ok: boolean;
   token: string;
   user: CloudUser;
+}
+
+export type MembershipPlanCode = "monthly" | "quarterly" | "yearly";
+
+export interface AlipayPlan {
+  code: MembershipPlanCode;
+  label: string;
+  days: number;
+  amountCents: number;
+  amount: string;
+}
+
+export interface AlipayPaymentCreation {
+  ok: boolean;
+  paymentId: string;
+  outTradeNo: string;
+  plan: MembershipPlanCode;
+  planLabel: string;
+  amountCents: number;
+  amount: string;
+  payUrl: string;
+}
+
+export interface AlipayPaymentStatus {
+  id: string;
+  plan: MembershipPlanCode;
+  planLabel: string;
+  amountCents: number;
+  amount: string;
+  status: "pending" | "paid" | "closed" | "failed" | "refunded";
+  outTradeNo: string;
+  alipayTradeNo: string | null;
+  paidAt: string | null;
+  createdAt: string;
 }
 
 export interface CloudShop {
@@ -614,6 +652,7 @@ interface DirectUploadPreparedItem {
   filename: string;
   contentType: "image/png" | "image/jpeg" | "image/webp";
   sizeBytes: number;
+  compressedSizeBytes: number;
   sha256: string;
   width: number;
   height: number;
@@ -625,8 +664,7 @@ interface DirectUploadPrepareResult {
   ok: boolean;
   items: Array<{
     clientItemId: string;
-    originalUploadUrl: string;
-    thumbnailUploadUrl: string;
+    uploadUrl: string;
   }>;
   skipped: Array<{ clientItemId: string; filename: string; sha256: string }>;
   errors: Array<{ clientItemId: string; filename: string; message: string }>;
@@ -703,6 +741,10 @@ export function createCloudClient(baseUrl: string): CloudClient {
     login: (input) => request(normalizedBaseUrl, "/auth/login", { method: "POST", body: input }),
     register: (input) => request(normalizedBaseUrl, "/auth/register", { method: "POST", body: input }),
     redeemLicense: (licenseKey) => request(normalizedBaseUrl, "/license/redeem", { method: "POST", auth: true, body: { licenseKey } }),
+    getAlipayPlans: () => request(normalizedBaseUrl, "/payments/alipay/plans", { auth: true }),
+    createAlipayPayment: (plan) => request(normalizedBaseUrl, "/payments/alipay/create", { method: "POST", auth: true, body: { plan } }),
+    getAlipayPaymentStatus: (paymentId) => request(normalizedBaseUrl, `/payments/${encodeURIComponent(paymentId)}/status`, { auth: true }),
+    listAlipayPaymentHistory: () => request(normalizedBaseUrl, "/payments/alipay/history", { auth: true }),
     getAiSettings: () => request(normalizedBaseUrl, "/ai/settings", { auth: true }),
     listShops: () => request(normalizedBaseUrl, "/shops", { auth: true }),
     upsertShop: (shop) => request(normalizedBaseUrl, "/shops/upsert", { method: "POST", auth: true, body: shop }),
@@ -713,6 +755,7 @@ export function createCloudClient(baseUrl: string): CloudClient {
         externalShopId: shop.id,
         name: shop.name,
         ozonClientId: shop.clientId,
+        categoryCosts: (shop.maintenanceActionConfigs ?? []).filter((config) => config.categoryName && config.unitCost !== undefined).map((config) => ({ category: config.categoryName!, unitCost: config.unitCost! })),
       },
     }),
     getProductCatalogStatus: () => request(normalizedBaseUrl, "/product-catalog/status", { auth: true }),
@@ -1231,8 +1274,7 @@ async function uploadAssetsDirect(
       continue;
     }
     try {
-      await putDirectUpload(item.originalUploadUrl, source.file, source.contentType);
-      await putDirectUpload(item.thumbnailUploadUrl, source.thumbnail, "image/webp");
+      await putDirectUpload(item.uploadUrl, source.thumbnail, "image/webp");
       uploadedObjects += 1;
       onProgress?.(uploadedObjects, errors.length, `正在直传图片 ${uploadedObjects}/${prepareResult.items.length}`);
     } catch (error) {
@@ -1288,10 +1330,11 @@ async function prepareDirectUploadItem(file: File, index: number): Promise<Direc
     filename: fileDisplayName(file),
     contentType,
     sizeBytes: file.size,
+    compressedSizeBytes: thumbnail.size,
     sha256,
     width: dimensions.width,
     height: dimensions.height,
-    sku: fileDisplayName(file).replace(/\.[^.]+$/, ""),
+    sku: deriveAssetSku(file),
     thumbnail,
   };
 }
@@ -1302,6 +1345,7 @@ function directUploadRequestItem(item: DirectUploadPreparedItem) {
     filename: item.filename,
     contentType: item.contentType,
     sizeBytes: item.sizeBytes,
+    compressedSizeBytes: item.compressedSizeBytes,
     sha256: item.sha256,
     width: item.width,
     height: item.height,
@@ -1450,6 +1494,17 @@ function normalizeDirectCompleteErrors(errors: BatchUploadAssetsResult["errors"]
 
 function fileDisplayName(file: File) {
   return file.webkitRelativePath || file.name || "image";
+}
+
+export function deriveAssetSku(file: Pick<File, "name" | "webkitRelativePath">) {
+  const relativePath = file.webkitRelativePath?.trim() || "";
+  if (relativePath) {
+    const pathParts = relativePath.split(/[\\/]+/).filter(Boolean);
+    if (pathParts.length > 1) {
+      return pathParts[0];
+    }
+  }
+  return (file.name || "image").replace(/\.[^.]+$/, "");
 }
 
 function uploadErrorMessage(error: unknown) {

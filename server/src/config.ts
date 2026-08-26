@@ -30,6 +30,16 @@ const envSchema = z.object({
   CLOUD_MOCKUP_REQUEST_CONCURRENCY: z.coerce.number().int().positive().max(4).default(1),
   TITLE_GENERATION_GLOBAL_CONCURRENCY: z.coerce.number().int().positive().max(4).default(2),
   TITLE_GENERATION_USER_CONCURRENCY: z.coerce.number().int().positive().max(2).default(1),
+  ALIPAY_ENABLED: z.coerce.boolean().default(false),
+  ALIPAY_APP_ID: z.string().optional().default(""),
+  ALIPAY_GATEWAY: z.string().url().default("https://openapi.alipay.com/gateway.do"),
+  ALIPAY_PRIVATE_KEY: z.string().optional().default(""),
+  ALIPAY_PRIVATE_KEY_PATH: z.string().optional().default(""),
+  ALIPAY_PUBLIC_KEY: z.string().optional().default(""),
+  ALIPAY_PUBLIC_KEY_PATH: z.string().optional().default(""),
+  ALIPAY_SELLER_ID: z.string().optional().default(""),
+  ALIPAY_NOTIFY_URL: z.union([z.string().url(), z.literal("")]).default(""),
+  ALIPAY_RETURN_URL: z.union([z.string().url(), z.literal("")]).default(""),
 }).superRefine((value, ctx) => {
   if (value.STORAGE_PROVIDER.toLowerCase() === "local") {
     return;
@@ -60,9 +70,9 @@ const envSchema = z.object({
 export const config = envSchema.parse(process.env);
 
 export const planRules = {
-  monthly: { label: "月卡", days: 31, priceCents: 9900 },
-  quarterly: { label: "季卡", days: 92, priceCents: 24900 },
-  yearly: { label: "年卡", days: 365, priceCents: 89900 },
+  monthly: { label: "月卡", days: 31, priceCents: 6900 },
+  quarterly: { label: "季卡", days: 92, priceCents: 17900 },
+  yearly: { label: "年卡", days: 365, priceCents: 66900 },
 } as const;
 
 export type PlanCode = keyof typeof planRules;

@@ -8,11 +8,11 @@ type Props = {
 };
 
 export function WorkspaceModuleTabs({ page, onNavigate }: Props) {
-  const { features } = useFeatures();
+  const { features, role } = useFeatures();
   const module = moduleForPage(page);
 
   // 过滤掉用户无权访问的页面
-  const visiblePages = module.pages.filter((item) => canAccessPage(features, item.key));
+  const visiblePages = module.pages.filter((item) => canAccessPage(features, item.key, role));
 
   if (visiblePages.length < 2) {
     return null;

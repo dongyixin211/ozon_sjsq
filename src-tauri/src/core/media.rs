@@ -72,8 +72,10 @@ async fn materials_inner(
     {
         anyhow::bail!("3:4 输出目录不能为空");
     }
-    let title_excel_only = request.generate_copy && request.description_prompt_template.trim().is_empty();
-    let needs_all_images = request.convert_originals || (request.generate_copy && !title_excel_only);
+    let title_excel_only =
+        request.generate_copy && request.description_prompt_template.trim().is_empty();
+    let needs_all_images =
+        request.convert_originals || (request.generate_copy && !title_excel_only);
     let items = if needs_all_images {
         let mut items = collect_sku_images(&source_root)?;
         if let Some(max_items) = request.max_items.filter(|value| *value > 0) {
@@ -392,7 +394,7 @@ async fn generate_title_rows_batch(
             spawn_title_task(
                 &mut pending,
                 next_index,
-            job_id,
+                job_id,
                 client,
                 request,
                 &items[next_index].1,
@@ -542,25 +544,62 @@ fn spawn_title_task(
     retry_limit: usize,
 ) {
     let client = client.clone();
-    let model = request.title_model.clone().unwrap_or_else(|| request.text_model.clone());
-    let title_provider = request.title_provider.as_deref().unwrap_or(&request.text_provider).to_string();
-    let pixel_vision_fallback = is_pixel_provider(&title_provider) && !model.eq_ignore_ascii_case(PIXEL_VISION_FALLBACK_MODEL);
+    let model = request
+        .title_model
+        .clone()
+        .unwrap_or_else(|| request.text_model.clone());
+    let title_provider = request
+        .title_provider
+        .as_deref()
+        .unwrap_or(&request.text_provider)
+        .to_string();
+    let pixel_vision_fallback = is_pixel_provider(&title_provider)
+        && !model.eq_ignore_ascii_case(PIXEL_VISION_FALLBACK_MODEL);
     let title_template = request.title_prompt_template.clone();
     let image_path = image_path.to_path_buf();
     let cloud_request = request.clone();
     let task_id = job_id.to_string();
     pending.spawn(async move {
         let started_at = std::time::Instant::now();
-        let image_id = image_path.file_stem().and_then(|value| value.to_str()).unwrap_or("image").to_string();
-        let result = generate_title_row_with_retry(client, model, pixel_vision_fallback, title_template, image_path, retry_limit).await;
-        let (status, error_category) = match &result { Ok(_) => ("success", None), Err(error) => ("failed", Some(error_chain(error))) };
-        record_title_call(&cloud_request, &task_id, &image_id, status, started_at.elapsed().as_millis() as u64, error_category.as_deref()).await;
-        match result { Ok((row, warning)) => Ok((index, Some(row), warning)), Err(error) => Ok((index, None, Some(error_chain(&error)))) }
+        let image_id = image_path
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("image")
+            .to_string();
+        let result = generate_title_row_with_retry(
+            client,
+            model,
+            pixel_vision_fallback,
+            title_template,
+            image_path,
+            retry_limit,
+        )
+        .await;
+        let (status, error_category) = match &result {
+            Ok(_) => ("success", None),
+            Err(error) => ("failed", Some(error_chain(error))),
+        };
+        record_title_call(
+            &cloud_request,
+            &task_id,
+            &image_id,
+            status,
+            started_at.elapsed().as_millis() as u64,
+            error_category.as_deref(),
+        )
+        .await;
+        match result {
+            Ok((row, warning)) => Ok((index, Some(row), warning)),
+            Err(error) => Ok((index, None, Some(error_chain(&error)))),
+        }
     });
 }
 
 fn title_concurrency_limit(request: &MaterialsRequest) -> usize {
-    let provider = request.title_provider.as_deref().unwrap_or(&request.text_provider);
+    let provider = request
+        .title_provider
+        .as_deref()
+        .unwrap_or(&request.text_provider);
     if is_ollama_provider(provider) {
         std::thread::available_parallelism()
             .map(|parallelism| parallelism.get().min(OLLAMA_TITLE_CONCURRENCY_LIMIT))
@@ -855,8 +894,14 @@ pub fn create_compressed_upload_copy(source_path: &Path, output_dir: &Path) -> R
         original
     };
     std::fs::create_dir_all(output_dir)?;
-    let stem = source_path.file_stem().and_then(|v| v.to_str()).unwrap_or("image");
-    let has_transparency = resized.as_rgba8().map(|img| img.pixels().any(|p| p[3] < 255)).unwrap_or(false);
+    let stem = source_path
+        .file_stem()
+        .and_then(|v| v.to_str())
+        .unwrap_or("image");
+    let has_transparency = resized
+        .as_rgba8()
+        .map(|img| img.pixels().any(|p| p[3] < 255))
+        .unwrap_or(false);
     if has_transparency {
         let destination = output_dir.join(format!("{stem}_compressed.png"));
         save_png(&resized, &destination)?;
@@ -867,7 +912,9 @@ pub fn create_compressed_upload_copy(source_path: &Path, output_dir: &Path) -> R
     let encoded = loop {
         let mut bytes = Vec::new();
         JpegEncoder::new_with_quality(&mut bytes, quality).encode_image(&rgb)?;
-        if bytes.len() <= UPLOAD_TARGET_BYTES || quality <= UPLOAD_MIN_JPEG_QUALITY { break bytes; }
+        if bytes.len() <= UPLOAD_TARGET_BYTES || quality <= UPLOAD_MIN_JPEG_QUALITY {
+            break bytes;
+        }
         quality = quality.saturating_sub(4).max(UPLOAD_MIN_JPEG_QUALITY);
     };
     let destination = output_dir.join(format!("{stem}_compressed.jpg"));
@@ -982,7 +1029,10 @@ fn collect_sku_images(root: &Path) -> Result<Vec<(String, PathBuf)>> {
     Ok(result)
 }
 
-fn collect_title_excel_items(root: &Path, max_items: Option<i64>) -> Result<Vec<(String, PathBuf)>> {
+fn collect_title_excel_items(
+    root: &Path,
+    max_items: Option<i64>,
+) -> Result<Vec<(String, PathBuf)>> {
     let mut items = collect_first_sku_images(root)?;
     if let Some(max_items) = max_items.filter(|value| *value > 0) {
         items.truncate(max_items as usize);
@@ -1041,22 +1091,65 @@ fn text_provider_key(request: &MaterialsRequest) -> Result<String> {
     }
 }
 
-async fn record_title_call(request: &MaterialsRequest, task_id: &str, image_id: &str, status: &str, duration_ms: u64, error_category: Option<&str>) {
-    let provider = request.title_provider.as_deref().unwrap_or(&request.text_provider);
-    let Some(token) = request.cloud_auth_token.as_deref().map(str::trim).filter(|value| !value.is_empty()) else { return; };
-    if !is_cloud_proxy_provider(provider) { return; }
-    let cloud_base = request.title_base_url.as_deref().unwrap_or(&request.text_base_url).trim_end_matches('/');
+async fn record_title_call(
+    request: &MaterialsRequest,
+    task_id: &str,
+    image_id: &str,
+    status: &str,
+    duration_ms: u64,
+    error_category: Option<&str>,
+) {
+    let provider = request
+        .title_provider
+        .as_deref()
+        .unwrap_or(&request.text_provider);
+    let Some(token) = request
+        .cloud_auth_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return;
+    };
+    if !is_cloud_proxy_provider(provider) {
+        return;
+    }
+    let cloud_base = request
+        .title_base_url
+        .as_deref()
+        .unwrap_or(&request.text_base_url)
+        .trim_end_matches('/');
     let payload = serde_json::json!({ "taskId": if task_id.is_empty() { "local-title-job" } else { task_id }, "imageId": image_id, "provider": provider, "model": request.title_model.as_deref().unwrap_or(&request.text_model), "status": status, "durationMs": duration_ms, "retryCount": 0, "errorCategory": error_category });
-    let _ = reqwest::Client::new().post(format!("{cloud_base}/ai/title-call-records")).bearer_auth(token).json(&payload).timeout(std::time::Duration::from_secs(10)).send().await;
+    let _ = reqwest::Client::new()
+        .post(format!("{cloud_base}/ai/title-call-records"))
+        .bearer_auth(token)
+        .json(&payload)
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await;
 }
 
-async fn title_client_for_request(request: &mut MaterialsRequest) -> Result<OpenAiCompatibleClient> {
-    let provider = request.title_provider.as_deref().unwrap_or(&request.text_provider);
+async fn title_client_for_request(
+    request: &mut MaterialsRequest,
+) -> Result<OpenAiCompatibleClient> {
+    let provider = request
+        .title_provider
+        .as_deref()
+        .unwrap_or(&request.text_provider);
     if !is_cloud_proxy_provider(provider) {
         return ai_client_for_request(request, "title");
     }
-    let token = request.cloud_auth_token.as_deref().map(str::trim).filter(|value| !value.is_empty()).context("?????????????? AI ??")?;
-    let cloud_base = request.title_base_url.as_deref().unwrap_or(&request.text_base_url).trim_end_matches('/');
+    let token = request
+        .cloud_auth_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .context("?????????????? AI ??")?;
+    let cloud_base = request
+        .title_base_url
+        .as_deref()
+        .unwrap_or(&request.text_base_url)
+        .trim_end_matches('/');
     let response = reqwest::Client::new()
         .get(format!("{cloud_base}/ai/title-client-config"))
         .bearer_auth(token)
@@ -1066,12 +1159,29 @@ async fn title_client_for_request(request: &mut MaterialsRequest) -> Result<Open
     let status = response.status();
     let body: serde_json::Value = response.json().await.context("??????????")?;
     if !status.is_success() {
-        anyhow::bail!("?????? HTTP {}: {}", status.as_u16(), body.get("message").and_then(|value| value.as_str()).unwrap_or("?????"));
+        anyhow::bail!(
+            "?????? HTTP {}: {}",
+            status.as_u16(),
+            body.get("message")
+                .and_then(|value| value.as_str())
+                .unwrap_or("?????")
+        );
     }
     let config = body.get("config").context("???????? config")?;
-    let base_url = config.get("baseUrl").and_then(|value| value.as_str()).context("???????? baseUrl")?;
-    let api_key = config.get("apiKey").and_then(|value| value.as_str()).context("???????? apiKey")?;
-    if let Some(model) = config.get("model").and_then(|value| value.as_str()).map(str::trim).filter(|value| !value.is_empty()) {
+    let base_url = config
+        .get("baseUrl")
+        .and_then(|value| value.as_str())
+        .context("???????? baseUrl")?;
+    let api_key = config
+        .get("apiKey")
+        .and_then(|value| value.as_str())
+        .context("???????? apiKey")?;
+    if let Some(model) = config
+        .get("model")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
         request.title_model = Some(model.to_string());
     }
     OpenAiCompatibleClient::new(base_url, api_key)
@@ -1406,7 +1516,8 @@ mod tests {
 
     #[test]
     fn title_excel_items_select_one_source_image_per_sku() {
-        let root = std::env::temp_dir().join(format!("ozon-sjsq-title-items-{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("ozon-sjsq-title-items-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(root.join("SKU-A")).unwrap();
         std::fs::create_dir_all(root.join("SKU-B")).unwrap();
         std::fs::write(root.join("SKU-A").join("01.jpg"), b"image").unwrap();

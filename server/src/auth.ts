@@ -3,6 +3,7 @@ import { config } from "./config.js";
 import { pool } from "./db.js";
 import { AppError } from "./errors.js";
 import { sha256Hex, verifyAdminToken, verifyAuthToken } from "./security.js";
+import { canAccessMembershipSubscription } from "./payment-access.js";
 
 export interface CurrentAdmin {
   phone: string;
@@ -88,6 +89,16 @@ export async function requireMembership(request: FastifyRequest) {
   }
   if (!user.membershipExpiresAt || new Date(user.membershipExpiresAt).getTime() <= Date.now()) {
     throw new AppError(402, "MEMBERSHIP_REQUIRED", "会员已过期，请先兑换授权密钥");
+  }
+}
+
+export async function requireMembershipSubscription(request: FastifyRequest) {
+  const user = request.currentUser;
+  if (!user) {
+    throw new AppError(401, "AUTH_REQUIRED", "请先登录");
+  }
+  if (!canAccessMembershipSubscription(user.roles)) {
+    throw new AppError(403, "SUBSCRIPTION_ACCESS_DENIED", "会员订阅暂只对管理员和测试用户开放");
   }
 }
 

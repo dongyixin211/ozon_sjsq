@@ -12,6 +12,14 @@ const activeUser: CloudUser = {
   membershipExpiresAt: "2099-01-01T00:00:00.000Z",
 };
 
+const betaUser: CloudUser = {
+  id: "beta-user",
+  phone: "13800000000",
+  role: "beta",
+  membershipPlan: null,
+  membershipExpiresAt: null,
+};
+
 const settings: AppSettings = {
   cloudApiBaseUrl: "https://api.example.test",
   defaultSourceRoot: "",
@@ -131,5 +139,22 @@ describe("AuthGate", () => {
     await waitFor(() => expect(meMock).toHaveBeenCalledTimes(3));
     expect(screen.getByText("工作台内容")).toBeTruthy();
     expect(screen.queryByText("会员授权登录")).toBeNull();
+  });
+
+  it("allows beta users into the workspace so they can access subscription", async () => {
+    meMock.mockResolvedValue({
+      ok: true,
+      user: betaUser,
+      features: ["membership.subscription"],
+    });
+    setCloudToken("beta-token");
+
+    render(
+      <AuthGate settings={settings}>
+        <div>subscription workspace</div>
+      </AuthGate>,
+    );
+
+    expect(await screen.findByText("subscription workspace")).toBeTruthy();
   });
 });

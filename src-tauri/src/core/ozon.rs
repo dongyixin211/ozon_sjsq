@@ -1356,6 +1356,13 @@ fn order_posting_row(mut item: Value, posting_kind: &str) -> Option<OrderPosting
         image_url: posting_image_url(&item),
         sales_amount: posting_sales_amount(&item),
         currency_code: posting_currency_code(&item),
+        category: None,
+        product_cost: None,
+        finance_fees: posting_finance_fees(&item),
+         finance_status: posting_finance_fees(&item).map(|_| "synced".to_string()),
+        estimated_gross_profit: None,
+        actual_profit: None,
+        profit_rate: None,
         synced_at: None,
         downloaded_at: None,
         download_output_path: None,
@@ -1523,6 +1530,13 @@ fn posting_sales_amount(item: &Value) -> Option<f64> {
         }
     }
     found.then_some(total)
+}
+
+fn posting_finance_fees(item: &Value) -> Option<f64> {
+    let financial = item.get("financial_data")?;
+    let keys = ["commission_amount", "sale_commission", "delivery_charge", "return_delivery_charge", "processing_charge", "fbo_delivery_seller_amount", "fbo_deliv_to_customer_amount", "fbo_direct_flow_trans_min_amount", "fbo_return_flow_amount", "fbo_seller_return_amount"];
+    let total = keys.iter().filter_map(|key| financial.get(*key).and_then(value_as_f64)).map(f64::abs).sum::<f64>();
+    (total > 0.0).then_some(total)
 }
 
 fn posting_currency_code(item: &Value) -> Option<String> {

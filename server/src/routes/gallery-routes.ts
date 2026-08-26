@@ -416,6 +416,7 @@ const directUploadItemSchema = z.object({
     .int()
     .positive()
     .max(100 * 1024 * 1024),
+  compressedSizeBytes: z.number().int().positive().max(100 * 1024 * 1024),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   width: z.number().int().positive().max(5e4),
   height: z.number().int().positive().max(5e4),
@@ -1939,7 +1940,7 @@ async function galleryRoutes(app) {
         request.currentUser.id,
         body.items
           .filter((item) => !existingHashes.has(item.sha256))
-          .reduce((sum, item) => sum + item.sizeBytes, 0),
+          .reduce((sum, item) => sum + item.compressedSizeBytes, 0),
       );
       const items = [];
       const skipped = [];
@@ -1956,19 +1957,13 @@ async function galleryRoutes(app) {
         try {
           const image = directUploadImageMeta(request.currentUser.id, item);
           assertImageMatchesRule(image, rule);
-          const [original, thumbnail] = await Promise.all([
-            createDirectUploadUrl(image.objectKey, image.contentType),
-            createDirectUploadUrl(image.thumbObjectKey, "image/webp"),
-          ]);
+          const upload = await createDirectUploadUrl(image.objectKey, image.contentType);
           items.push({
             clientItemId: item.clientItemId,
             objectKey: image.objectKey,
             publicUrl: image.publicUrl,
-            thumbObjectKey: image.thumbObjectKey,
-            thumbUrl: image.thumbUrl,
-            originalUploadUrl: original.uploadUrl,
-            thumbnailUploadUrl: thumbnail.uploadUrl,
-            expiresIn: Math.min(original.expiresIn, thumbnail.expiresIn),
+            uploadUrl: upload.uploadUrl,
+            expiresIn: upload.expiresIn,
           });
         } catch (error) {
           errors.push({
@@ -2044,7 +2039,7 @@ async function galleryRoutes(app) {
         userId,
         body.items
           .filter((item) => !existingAssetsByHash.has(item.sha256))
-          .reduce((sum, item) => sum + item.sizeBytes, 0),
+          .reduce((sum, item) => sum + item.compressedSizeBytes, 0),
       );
       const assets = [];
       const errors = [];
@@ -2057,16 +2052,9 @@ async function galleryRoutes(app) {
           }
           const image = directUploadImageMeta(userId, item);
           assertImageMatchesRule(image, rule);
-          const [originalExists, thumbnailExists] = await Promise.all([
-            objectExists(image.objectKey),
-            objectExists(image.thumbObjectKey),
-          ]);
-          if (!originalExists || !thumbnailExists) {
-            throw new Error(
-              !originalExists
-                ? "OSS \u539F\u56FE\u4E0D\u5B58\u5728\uFF0C\u8BF7\u91CD\u65B0\u4E0A\u4F20"
-                : "OSS \u7F29\u7565\u56FE\u4E0D\u5B58\u5728\uFF0C\u8BF7\u91CD\u65B0\u4E0A\u4F20",
-            );
+          const imageExists = await objectExists(image.objectKey);
+          if (!imageExists) {
+            throw new Error("OSS 压缩图不存在，请重新上传");
           }
           assets.push(await insertGalleryAsset(userId, image, rule));
         } catch (error) {
@@ -2625,14 +2613,8 @@ function directUploadImageMeta(userId, item) {
         : ratio >= 0.9
           ? "square"
           : "portrait";
-  const extension =
-    item.contentType === "image/png"
-      ? "png"
-      : item.contentType === "image/webp"
-        ? "webp"
-        : "jpg";
+  const extension = "webp";
   const objectKey = `gallery/${userId}/${ratioFamily}/${sku}/${item.sha256.slice(0, 16)}.${extension}`;
-  const thumbObjectKey = thumbnailObjectKeyForOriginal(objectKey);
   return {
     buffer: Buffer.alloc(0),
     sha256: item.sha256,
@@ -2643,10 +2625,10 @@ function directUploadImageMeta(userId, item) {
     objectKey,
     publicUrl: publicUrlForObjectKey(objectKey),
     thumbBuffer: Buffer.alloc(0),
-    thumbObjectKey,
-    thumbUrl: publicUrlForObjectKey(thumbObjectKey),
-    contentType: item.contentType,
-    sizeBytes: item.sizeBytes,
+    thumbObjectKey: null,
+    thumbUrl: null,
+    contentType: "image/webp",
+    sizeBytes: item.compressedSizeBytes,
     sku,
     sourceFilename: item.filename,
   };

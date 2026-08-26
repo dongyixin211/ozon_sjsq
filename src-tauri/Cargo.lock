@@ -3246,7 +3246,7 @@ dependencies = [
 
 [[package]]
 name = "ozon-sjsq"
-version = "0.3.51"
+version = "0.3.55"
 dependencies = [
  "aes-gcm",
  "anyhow",

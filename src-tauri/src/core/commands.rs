@@ -773,17 +773,18 @@ pub fn start_local_mockup_render(
 
 #[tauri::command]
 pub fn read_local_mockup_result(result_path: String) -> Result<LocalMockupRenderResult, String> {
-
     local_mockup::read_result(Path::new(&result_path)).map_err(to_string)
 }
 
-fn local_mockup_template_label<'a>(template_name: Option<&'a str>, template_id: &'a str) -> &'a str {
+fn local_mockup_template_label<'a>(
+    template_name: Option<&'a str>,
+    template_id: &'a str,
+) -> &'a str {
     template_name
         .map(str::trim)
         .filter(|name| !name.is_empty() && name.chars().any(|character| character != '?'))
         .unwrap_or(template_id)
 }
-
 
 #[tauri::command]
 pub fn start_listing_image_repair(
@@ -930,7 +931,10 @@ pub fn preflight_materials(
         ));
     }
     if request.generate_copy && !title_provider_secret_exists(&request) {
-        let provider = request.title_provider.as_deref().unwrap_or(&request.text_provider);
+        let provider = request
+            .title_provider
+            .as_deref()
+            .unwrap_or(&request.text_provider);
         issues.push(issue(
             "error",
             "AI \u{6807}\u{9898}",
@@ -1775,9 +1779,8 @@ fn follow_pairs_for_shop(
         .cloned()
         .ok_or_else(|| "未找到店铺".to_string())?;
     let runtime_for = |shop: &Shop| -> Result<follow::RuntimeOzonShop, String> {
-        let (effective_shop, oss_secret) = db
-            .shop_with_effective_oss(&shop.id)
-            .map_err(to_string)?;
+        let (effective_shop, oss_secret) =
+            db.shop_with_effective_oss(&shop.id).map_err(to_string)?;
         Ok(follow::RuntimeOzonShop {
             shop: effective_shop,
             ozon_api_key: db.shop_api_key(&shop.id).map_err(to_string)?,
@@ -2206,7 +2209,12 @@ pub fn pick_image_files() -> Result<Vec<String>, String> {
     rfd::FileDialog::new()
         .add_filter("图片文件", &["png", "jpg", "jpeg", "webp", "bmp"])
         .pick_files()
-        .map(|paths| paths.into_iter().map(|path| path.display().to_string()).collect())
+        .map(|paths| {
+            paths
+                .into_iter()
+                .map(|path| path.display().to_string())
+                .collect()
+        })
         .filter(|paths: &Vec<String>| !paths.is_empty())
         .ok_or_else(|| "已取消图片选择".to_string())
 }
@@ -2386,7 +2394,10 @@ fn text_provider_secret_exists(request: &MaterialsRequest) -> bool {
 }
 
 fn title_provider_secret_exists(request: &MaterialsRequest) -> bool {
-    let provider = request.title_provider.as_deref().unwrap_or(&request.text_provider);
+    let provider = request
+        .title_provider
+        .as_deref()
+        .unwrap_or(&request.text_provider);
     if ai::is_ollama_provider(provider) {
         return true;
     }

@@ -80,6 +80,7 @@ export interface ListingMaintenanceActionConfig {
   actionTitle?: string;
   actionPrice: string;
   actionStock: number;
+  unitCost?: number;
 }
 
 export interface AppSettings {
@@ -903,6 +904,13 @@ export interface OrderPostingProduct {
   imageUrl?: string;
   salesAmount?: number;
   currencyCode?: string;
+  category?: string;
+  productCost?: number;
+  financeFees?: number;
+  financeStatus?: "pending" | "synced";
+  estimatedGrossProfit?: number;
+  actualProfit?: number;
+  profitRate?: number;
   syncedAt?: string;
   downloadedAt?: string;
   downloadOutputPath?: string;

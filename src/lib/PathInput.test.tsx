@@ -51,6 +51,12 @@ describe("PathInput", () => {
     expect(onChange).toHaveBeenCalledWith("D:/temu/商品图/上架.xlsx");
   });
 
+  it("clears the selected path", () => {
+    const onChange = vi.fn();
+    render(<PathInput value="D:/temu/watermark.png" onChange={onChange} mode="file" />);
+    fireEvent.click(screen.getByRole("button", { name: "清空" }));
+    expect(onChange).toHaveBeenCalledWith("");
+  });
   it("shows the desktop in the local root instead of opening it automatically", async () => {
     vi.mocked(browseLocalDirectory).mockResolvedValue({
       path: "",

@@ -38,6 +38,11 @@ export function PathInput({ value, onChange, placeholder, mode = "dir" }: Props)
           placeholder={placeholder ?? label}
           title={value}
         />
+        {value ? (
+          <button className="icon-button" type="button" title="清空" aria-label="清空" onClick={() => onChange("")}>
+            ×
+          </button>
+        ) : null}
         <button className="icon-button" type="button" title={label} aria-label={label} onClick={() => setOpen(true)}>
           {mode === "file" ? <FileSearch size={16} /> : <FolderOpen size={16} />}
         </button>

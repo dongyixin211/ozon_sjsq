@@ -46,3 +46,25 @@ test("direct title client configuration has a safe call summary endpoint", () =>
   assert.match(source, /ai_call/);
   assert.doesNotMatch(source, /imageBase64/);
 });
+
+
+test("admin overview binds period values and exposes user resource metrics", () => {
+  const routes = fs.readFileSync(new URL("./routes/admin-routes.ts", import.meta.url), "utf8");
+  const index = fs.readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  const html = fs.readFileSync(new URL("./public/admin.html", import.meta.url), "utf8");
+  assert.match(routes, /period: z\.enum\(\["today", "7d", "30d", "1y", "all"\]\)/);
+  assert.match(routes, /period: z\.enum\(\["today", "7d", "30d", "1y", "all"\]\)\.default\("today"\)/);
+  assert.match(routes, /userResourceStats/);
+  assert.match(routes, /orderWhere.values/);
+  assert.match(routes, /gallery_assets/);
+  assert.match(routes, /shop_listing_events/);
+  assert.match(html, /value="today"/);
+  assert.match(html, /id="statOssBytes"/);
+  assert.match(html, /id="statOssPeriodBytes"/);
+  assert.match(html, /id="userResourceStatsBody"/);  assert.match(html, /<th>用户<\/th><th>订单量<\/th><th>销售额<\/th><th>店铺数<\/th><th>上架商品<\/th><th>当前 OSS<\/th><th>周期 OSS<\/th><th>最近出单<\/th>/);
+  assert.match(html, /<h2>用户资源统计<\/h2>/);
+  assert.match(html, /<th>用户<\/th><th>店铺数<\/th><th>上架商品<\/th><th>当前 OSS<\/th><th>周期 OSS<\/th>/);
+  assert.doesNotMatch(html, /<th>User<\/th>|<th>Orders<\/th>|<th>Sales<\/th>|<th>Listed Products<\/th>/);
+  assert.match(index, /app\.get\("\/admin"[\s\S]*?Cache-Control/);
+  assert.match(index, /app\.get\("\/admin\/ui\/\*"[\s\S]*?Cache-Control/);
+});

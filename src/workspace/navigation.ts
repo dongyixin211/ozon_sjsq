@@ -70,7 +70,7 @@ export const workspaceModules: readonly WorkspaceModule[] = [
     label: '任务/设置',
     pages: [
       { key: 'jobs', label: '任务记录' },
-      { key: 'license', label: '兑换密钥' },
+      { key: 'license', label: '会员订阅' },
       // 管理页面仅 admin 可见，通过 featurePermissions 过滤
       { key: 'adminUsers', label: '用户管理' },
       { key: 'adminFeatures', label: '功能开关' },

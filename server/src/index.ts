@@ -21,11 +21,19 @@ import { authRoutes } from "./routes/auth-routes.js";
 import { galleryRoutes } from "./routes/gallery-routes.js";
 import { mockupRoutes } from "./routes/mockup-routes.js";
 import { orderRoutes } from "./routes/order-routes.js";
+import { paymentRoutes } from "./routes/payment-routes.js";
 import { productCatalogRoutes } from "./routes/product-catalog-routes.js";
 import { shopRoutes } from "./routes/shop-routes.js";
 import { taskRoutes } from "./routes/task-routes.js";
 const app = Fastify({
   logger: true,
+});
+app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_request, body, done) => {
+  try {
+    done(null, Object.fromEntries(new URLSearchParams(String(body))));
+  } catch (error) {
+    done(error as Error, undefined);
+  }
 });
 const eventLoopDelay = monitorEventLoopDelay({ resolution: 20 });
 eventLoopDelay.enable();
@@ -363,14 +371,20 @@ app.get("/admin", async (_request, reply) => {
     path.join(__dirname, "public/admin.html"),
     "utf8",
   );
-  return reply.type("text/html; charset=utf-8").send(html);
+  return reply
+    .header("Cache-Control", "no-cache, no-store, must-revalidate")
+    .type("text/html; charset=utf-8")
+    .send(html);
 });
 app.get("/admin/ui/*", async (_request, reply) => {
   const html = await fs.readFile(
     path.join(__dirname, "public/admin.html"),
     "utf8",
   );
-  return reply.type("text/html; charset=utf-8").send(html);
+  return reply
+    .header("Cache-Control", "no-cache, no-store, must-revalidate")
+    .type("text/html; charset=utf-8")
+    .send(html);
 });
 await app.register(authRoutes);
 await app.register(adminRoutes);
@@ -379,6 +393,7 @@ await app.register(shopRoutes);
 await app.register(galleryRoutes);
 await app.register(mockupRoutes);
 await app.register(orderRoutes);
+await app.register(paymentRoutes);
 await app.register(productCatalogRoutes);
 await app.register(taskRoutes);
 await app.listen({

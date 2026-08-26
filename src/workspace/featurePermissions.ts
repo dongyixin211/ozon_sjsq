@@ -20,6 +20,7 @@ export const PAGE_FEATURE_MAP: Partial<Record<PageKey, string>> = {
   imageUploaded: "gallery.uploaded",
   imageFeatured: "gallery.featured",
   materialAiImage: "ai.image_generation",
+  license: "membership.subscription",
   // 上架模块 - 测试中功能
   autoListingPlans: "listing.auto_plans",
   // 管理后台 - 仅 admin 可见
@@ -39,9 +40,10 @@ export function hasFeature(features: Set<string>, featureKey: string): boolean {
 }
 
 /** 检查用户是否可以访问某个页面 */
-export function canAccessPage(features: Set<string>, pageKey: PageKey): boolean {
+export function canAccessPage(features: Set<string>, pageKey: PageKey, role?: string | null): boolean {
   const featureKey = PAGE_FEATURE_MAP[pageKey];
-  if (!featureKey) return true; // 无 featureKey 的页面默认可见
+  if (!featureKey) return true;
+  if (pageKey === "license" && role !== "admin" && role !== "beta") return false;
   return hasFeature(features, featureKey);
 }
 
@@ -56,6 +58,7 @@ export function canAccessPage(features: Set<string>, pageKey: PageKey): boolean 
 export function filterModulesByFeatures(
   modules: readonly WorkspaceModule[],
   features: Set<string>,
+  role?: string | null,
 ): WorkspaceModule[] {
   // admin 拥有全部权限
   if (features.has("*")) return [...modules];
@@ -63,7 +66,7 @@ export function filterModulesByFeatures(
   return modules
     .map((mod) => ({
       ...mod,
-      pages: mod.pages.filter((page) => canAccessPage(features, page.key)),
+      pages: mod.pages.filter((page) => canAccessPage(features, page.key, role)),
     }))
     .filter((mod) => mod.pages.length > 0); // 过滤掉空模块
 }

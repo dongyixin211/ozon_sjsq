@@ -69,18 +69,18 @@ export function App() {
   const [pageHeaderExtra, setPageHeaderExtra] = useState<React.ReactNode>(null);
 
   // RBAC: 根据用户功能权限过滤菜单
-  const { features } = useFeatures();
+  const { features, role } = useFeatures();
   const visibleModules = useMemo(
-    () => filterModulesByFeatures(workspaceModules, features),
-    [features],
+    () => filterModulesByFeatures(workspaceModules, features, role),
+    [features, role],
   );
 
   // 权限守卫: 如果当前页面不可访问，自动跳转到首页
   useEffect(() => {
-    if (!canAccessPage(features, page)) {
+    if (!canAccessPage(features, page, role)) {
       setPage("dashboard");
     }
-  }, [features, page]);
+  }, [features, page, role]);
   const assistantProbeFailures = useRef(0);
   const assistantConnectionError = useRef("");
   const lastHealthyAssistant = useRef<LocalAssistantStatus>(ASSISTANT_CHECKING_STATUS);

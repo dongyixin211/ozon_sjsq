@@ -1,0 +1,10 @@
+﻿*** Begin Patch
+*** Update File: src/workspace/featurePermissions.test.ts
+@@
+-    expect(canAccessPage(new Set(['membership.subscription']), 'license')).toBe(true);
+-    expect(canAccessPage(new Set(['*']), 'license')).toBe(true);
++    expect(canAccessPage(new Set(['membership.subscription']), 'license', 'admin')).toBe(true);
++    expect(canAccessPage(new Set(['membership.subscription']), 'license', 'beta')).toBe(true);
++    expect(canAccessPage(new Set(['membership.subscription']), 'license', 'member')).toBe(false);
++    expect(canAccessPage(new Set(['*']), 'license', 'member')).toBe(false);
+*** End Patch

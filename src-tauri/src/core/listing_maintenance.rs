@@ -5,6 +5,7 @@ use crate::core::models::{
 };
 use crate::core::ozon::{extract_items, OzonSellerClient};
 use anyhow::Result;
+use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
@@ -28,8 +29,12 @@ pub async fn run_listing_maintenance(
     match result {
         Ok(()) => {
             jobs.complete_with_output(&job_id, None);
-            jobs.log(&job_id, "info", "本轮店铺自动运维已完成，任务已结束；下一轮将在 2 小时后创建新的任务。
-");
+            jobs.log(
+                &job_id,
+                "info",
+                "本轮店铺自动运维已完成，任务已结束；下一轮将在 2 小时后创建新的任务。
+",
+            );
         }
         Err(error) => {
             jobs.log(&job_id, "error", &format!("店铺自动运维失败：{error:#}"));
@@ -55,7 +60,10 @@ fn schedule_next_cycle(
     }
 
     tauri::async_runtime::spawn(async move {
-        sleep(Duration::from_secs((LISTING_MAINTENANCE_INTERVAL_MINUTES * 60) as u64)).await;
+        sleep(Duration::from_secs(
+            (LISTING_MAINTENANCE_INTERVAL_MINUTES * 60) as u64,
+        ))
+        .await;
         if let Some(registry) = SCHEDULED_SHOPS.get() {
             if let Ok(mut shops) = registry.lock() {
                 shops.remove(&shop_id);
@@ -81,7 +89,11 @@ async fn listing_maintenance_inner(
     let mut total_failed = 0usize;
 
     jobs.update(job_id, JobStatus::Running, 1, None);
-    jobs.log(job_id, "info", &format!("{} 店铺自动运维开始本轮检查。", shop.shop.name));
+    jobs.log(
+        job_id,
+        "info",
+        &format!("{} 店铺自动运维开始本轮检查。", shop.shop.name),
+    );
     if jobs.is_cancelled(job_id) {
         return Ok(());
     }
@@ -114,7 +126,17 @@ async fn listing_maintenance_inner(
     }
 
     if request.auto_add_to_action {
-        match add_action_candidates_by_category(jobs, job_id, &client, &shop.shop.name, &request).await {
+        match protect_configured_activities(jobs, job_id, &client, &shop.shop.name, &request).await
+        {
+            Ok(count) => total_success += count,
+            Err(error) => {
+                total_failed += 1;
+                jobs.log(job_id, "error", &format!("活动价格监测失败：{error:#}"));
+            }
+        }
+        match add_action_candidates_by_category(jobs, job_id, &client, &shop.shop.name, &request)
+            .await
+        {
             Ok(count) => total_success += count,
             Err(error) => {
                 total_failed += 1;
@@ -128,7 +150,10 @@ async fn listing_maintenance_inner(
     jobs.log(
         job_id,
         "info",
-        &format!("本轮完成：处理 {} 个，失败 {} 个。", total_success, total_failed),
+        &format!(
+            "本轮完成：处理 {} 个，失败 {} 个。",
+            total_success, total_failed
+        ),
     );
     Ok(())
 }
@@ -240,7 +265,7 @@ async fn generate_missing_barcodes(
     Ok(product_ids.len())
 }
 
-async fn add_action_candidates_by_category(
+async fn protect_configured_activities(
     jobs: &JobRegistry,
     job_id: &str,
     client: &OzonSellerClient,
@@ -259,6 +284,313 @@ async fn add_action_candidates_by_category(
         .cloned()
         .collect::<Vec<_>>();
     if configs.is_empty() {
+        jobs.log(
+            job_id,
+            "info",
+            "未配置有效活动规则，将取消所有已参加活动的商品。",
+        );
+    }
+
+    let actions = extract_action_items(&client.list_actions().await?);
+    let all_products = client
+        .list_all_products_with_attributes_by_visibility("ALL")
+        .await
+        .unwrap_or_default();
+    let products_by_id = all_products
+        .iter()
+        .filter_map(|product| product.product_id.map(|id| (id, product)))
+        .collect::<HashMap<_, _>>();
+    let products_by_offer = all_products
+        .iter()
+        .filter(|product| !product.offer_id.trim().is_empty())
+        .map(|product| (product.offer_id.as_str(), product))
+        .collect::<HashMap<_, _>>();
+    let mut total = 0usize;
+
+    for action in actions {
+        let Some(action_id) = action_id_value(&action) else {
+            continue;
+        };
+        let future_action = action_starts_in_future(&action, Utc::now());
+        let products = match collect_action_products(client, action_id).await {
+            Ok(products) => products,
+            Err(error) => {
+                jobs.log(
+                    job_id,
+                    "error",
+                    &format!("{shop_name} 读取活动 {action_id} 商品失败：{error:#}"),
+                );
+                continue;
+            }
+        };
+        for product in products {
+            let Some(product_id) = action_product_id(&product) else {
+                continue;
+            };
+            let cached_product = action_product_id(&product)
+                .and_then(|id| products_by_id.get(&id).copied())
+                .or_else(|| {
+                    action_offer_id(&product)
+                        .as_deref()
+                        .and_then(|offer_id| products_by_offer.get(offer_id).copied())
+                });
+            let product_label = activity_product_label(&product, cached_product, product_id);
+            if should_deactivate_future_action(future_action) {
+                match client
+                    .deactivate_action_products(action_id, vec![product_id])
+                    .await
+                {
+                    Ok(_) => {
+                        total += 1;
+                        jobs.log(
+                            job_id,
+                            "info",
+                            &format!(
+                                "{shop_name} 活动 {action_id} 商品 {product_label} 已取消：活动从未来日期开始。"
+                            ),
+                        );
+                    }
+                    Err(error) => jobs.log(
+                        job_id,
+                        "error",
+                        &format!(
+                            "{shop_name} 活动 {action_id} 商品 {product_label} 取消失败：{error:#}"
+                        ),
+                    ),
+                }
+                continue;
+            }
+            let config = configs.iter().find(|config| {
+                config.action_id == action_id
+                    && candidate_matches_category(&product, cached_product, config.category_id)
+            });
+            let Some(config) = config else {
+                match client
+                    .deactivate_action_products(action_id, vec![product_id])
+                    .await
+                {
+                    Ok(_) => {
+                        total += 1;
+                        jobs.log(
+                            job_id,
+                            "info",
+                            &format!(
+                                "{shop_name} 活动 {action_id} 商品 {product_label} 已取消：商品类目未配置该活动规则。"
+                            ),
+                        );
+                    }
+                    Err(error) => jobs.log(
+                        job_id,
+                        "error",
+                        &format!(
+                            "{shop_name} 活动 {action_id} 商品 {product_label} 取消失败：{error:#}"
+                        ),
+                    ),
+                }
+                continue;
+            };
+            let recovery_decision = activity_recovery_decision(
+                action_price_value(&product),
+                &config.action_price,
+                None,
+            );
+            if matches!(recovery_decision, ActivityRecoveryDecision::Keep) {
+                continue;
+            }
+
+            let payload = build_action_payload(&product, config, product_id)?;
+            match client
+                .activate_action_products(action_id, vec![payload])
+                .await
+            {
+                Ok(_) => {
+                    let verified = verify_action_product_price(
+                        client,
+                        action_id,
+                        product_id,
+                        &config.action_price,
+                    )
+                    .await
+                    .unwrap_or(false);
+                    if verified {
+                        total += 1;
+                        jobs.log(
+                            job_id,
+                            "info",
+                            &format!(
+                                "{shop_name} 活动 {action_id} 商品 {product_label} 活动价已恢复为 {}。",
+                                config.action_price
+                            ),
+                        );
+                    } else {
+                        jobs.log(
+                            job_id,
+                            "warn",
+                            &format!(
+                                "{shop_name} 活动 {action_id} 商品 {product_label} 活动价恢复失败，目标价格为 {}，将取消该商品活动。",
+                                config.action_price
+                            ),
+                        );
+                        match client
+                            .deactivate_action_products(action_id, vec![product_id])
+                            .await
+                        {
+                            Ok(_) => {
+                                total += 1;
+                                jobs.log(
+                                    job_id,
+                                    "info",
+                                    &format!(
+                                        "{shop_name} 活动 {action_id} 商品 {product_label} 已取消，目标活动价为 {}。",
+                                        config.action_price
+                                    ),
+                                );
+                            }
+                            Err(error) => jobs.log(
+                                job_id,
+                                "error",
+                                &format!(
+                                    "{shop_name} 活动 {action_id} 商品 {product_label} 取消失败：{error:#}"
+                                ),
+                            ),
+                        }
+                    }
+                }
+                Err(error) => {
+                    let decision = activity_recovery_decision(
+                        action_price_value(&product),
+                        &config.action_price,
+                        Some(false),
+                    );
+                    if decision != ActivityRecoveryDecision::DeactivateProduct {
+                        continue;
+                    }
+                    jobs.log(
+                        job_id,
+                        "warn",
+                        &format!(
+                            "{shop_name} 活动 {action_id} 商品 {product_label} 活动价恢复失败，尝试取消商品：{error:#}"
+                        ),
+                    );
+                    match client
+                        .deactivate_action_products(action_id, vec![product_id])
+                        .await
+                    {
+                        Ok(_) => {
+                            total += 1;
+                            jobs.log(
+                                job_id,
+                                "info",
+                                &format!(
+                                    "{shop_name} 活动 {action_id} 商品 {product_label} 已取消。"
+                                ),
+                            );
+                        }
+                        Err(deactivate_error) => jobs.log(
+                            job_id,
+                            "error",
+                            &format!(
+                                "{shop_name} 活动 {action_id} 商品 {product_label} 恢复失败且取消失败：{deactivate_error:#}"
+                            ),
+                        ),
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(total)
+}
+
+async fn verify_action_product_price(
+    client: &OzonSellerClient,
+    action_id: i64,
+    product_id: i64,
+    target: &str,
+) -> Result<bool> {
+    let products = collect_action_products(client, action_id).await?;
+    Ok(action_product_matches_price(&products, product_id, target))
+}
+
+async fn collect_action_products(client: &OzonSellerClient, action_id: i64) -> Result<Vec<Value>> {
+    let mut products = Vec::new();
+    let mut last_id = String::new();
+    loop {
+        let data = client
+            .action_products(action_id, 1000, last_id.clone())
+            .await?;
+        products.extend(extract_items(&data));
+        let next_last_id = extract_next_last_id(&data);
+        if next_last_id.is_empty() || next_last_id == last_id {
+            break;
+        }
+        last_id = next_last_id;
+    }
+    Ok(products)
+}
+
+fn extract_action_items(data: &Value) -> Vec<Value> {
+    data.pointer("/result/actions")
+        .or_else(|| data.get("actions"))
+        .or_else(|| data.pointer("/result/items"))
+        .or_else(|| data.get("items"))
+        .or_else(|| data.get("result"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn action_id_value(item: &Value) -> Option<i64> {
+    ["id", "action_id", "actionId"]
+        .iter()
+        .find_map(|key| item.get(*key).and_then(value_as_i64))
+}
+
+fn action_product_matches_price(products: &[Value], product_id: i64, target: &str) -> bool {
+    products
+        .iter()
+        .find(|product| action_product_id(product) == Some(product_id))
+        .map(|product| !activity_price_needs_restore(action_price_value(product), target))
+        .unwrap_or(false)
+}
+
+fn action_price_value(item: &Value) -> Option<&Value> {
+    [
+        "action_price",
+        "actionPrice",
+        "marketing_seller_price",
+        "marketingSellerPrice",
+    ]
+    .iter()
+    .find_map(|key| item.get(*key))
+    .or_else(|| {
+        item.pointer("/price/action_price")
+            .or_else(|| item.pointer("/price/actionPrice"))
+            .or_else(|| item.pointer("/product/action_price"))
+            .or_else(|| item.pointer("/product/actionPrice"))
+            .or_else(|| item.pointer("/item/action_price"))
+            .or_else(|| item.pointer("/item/actionPrice"))
+    })
+}
+async fn add_action_candidates_by_category(
+    jobs: &JobRegistry,
+    job_id: &str,
+    client: &OzonSellerClient,
+    shop_name: &str,
+    request: &ListingMaintenanceRequest,
+) -> Result<usize> {
+    let configs = request
+        .action_configs
+        .iter()
+        .filter(|config| {
+            config.category_id > 0
+                && config.action_id > 0
+                && !config.action_price.trim().is_empty()
+                && config.action_stock > 0
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    if configured_action_ids(&configs).is_empty() {
         jobs.log(job_id, "info", "未配置类目活动规则，跳过活动更新。");
         return Ok(0);
     }
@@ -584,6 +916,110 @@ fn money_number(value: &str) -> Option<f64> {
     (parsed > 0.0).then_some(parsed)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum ActivityRecoveryDecision {
+    Keep,
+    RestorePrice,
+    DeactivateProduct,
+}
+
+fn activity_recovery_decision(
+    current: Option<&Value>,
+    target: &str,
+    restore_succeeded: Option<bool>,
+) -> ActivityRecoveryDecision {
+    if !activity_price_needs_restore(current, target) {
+        return ActivityRecoveryDecision::Keep;
+    }
+    match restore_succeeded {
+        Some(true) => ActivityRecoveryDecision::RestorePrice,
+        Some(false) => ActivityRecoveryDecision::DeactivateProduct,
+        None => ActivityRecoveryDecision::RestorePrice,
+    }
+}
+fn normalize_money(value: &str) -> Option<String> {
+    let number = money_number(value)?;
+    let normalized = format!("{number:.6}");
+    let normalized = normalized.trim_end_matches('0').trim_end_matches('.');
+    Some(normalized.to_string())
+}
+
+fn activity_product_label(
+    item: &Value,
+    cached_product: Option<&OzonProductRow>,
+    product_id: i64,
+) -> String {
+    let offer_id = action_offer_id(item)
+        .or_else(|| cached_product.map(|product| product.offer_id.trim().to_string()))
+        .filter(|value| !value.is_empty());
+    match offer_id {
+        Some(offer_id) => format!("offer_id {offer_id} (product_id {product_id})"),
+        None => match cached_product
+            .map(|product| product.name.trim())
+            .filter(|value| !value.is_empty())
+        {
+            Some(name) => format!("{name} (product_id {product_id})"),
+            None => format!("product_id {product_id}"),
+        },
+    }
+}
+
+fn should_deactivate_future_action(future_action: bool) -> bool {
+    future_action
+}
+fn action_starts_in_future(action: &Value, now: DateTime<Utc>) -> bool {
+    let value = [
+        "date_from",
+        "dateFrom",
+        "start_at",
+        "startAt",
+        "start_time",
+        "startTime",
+    ]
+    .iter()
+    .find_map(|key| action.get(*key).and_then(|value| scalar_text(Some(value))))
+    .or_else(|| {
+        action
+            .pointer("/action/date_from")
+            .and_then(|value| scalar_text(Some(value)))
+    });
+    let Some(value) = value else {
+        return false;
+    };
+    DateTime::parse_from_rfc3339(&value)
+        .map(|date| date.with_timezone(&Utc) > now)
+        .or_else(|_| {
+            chrono::NaiveDateTime::parse_from_str(&value, "%Y-%m-%d %H:%M:%S")
+                .map(|date| DateTime::<Utc>::from_naive_utc_and_offset(date, Utc) > now)
+        })
+        .or_else(|_| {
+            chrono::NaiveDate::parse_from_str(&value, "%Y-%m-%d").map(|date| {
+                DateTime::<Utc>::from_naive_utc_and_offset(date.and_hms_opt(0, 0, 0).unwrap(), Utc)
+                    > now
+            })
+        })
+        .unwrap_or(false)
+}
+
+fn activity_price_needs_restore(current: Option<&Value>, target: &str) -> bool {
+    let current = scalar_text(current).and_then(|value| normalize_money(&value));
+    let target = normalize_money(target);
+    current.is_none() || target.is_none() || current != target
+}
+
+fn configured_action_ids(configs: &[ListingMaintenanceActionConfig]) -> HashSet<i64> {
+    configs
+        .iter()
+        .filter(|config| {
+            config.category_id > 0
+                && config.action_id > 0
+                && !config.action_price.trim().is_empty()
+                && config.action_stock > 0
+        })
+        .map(|config| config.action_id)
+        .collect()
+}
+
 fn discount_percent(base_price: Option<&str>, action_price: &str) -> Option<i64> {
     let base = money_number(base_price?)?;
     let action = money_number(action_price)?;
@@ -647,6 +1083,115 @@ mod tests {
     }
 
     #[test]
+    fn action_product_price_verification_requires_the_configured_price() {
+        let products = vec![
+            json!({"id": 4433818745i64, "action_price": 21}),
+            json!({"id": 4433822655i64, "action_price": 26}),
+        ];
+        assert!(!action_product_matches_price(&products, 4433818745, "26"));
+        assert!(action_product_matches_price(&products, 4433822655, "26"));
+    }
+    #[test]
+    fn activity_price_comparison_normalizes_decimal_strings() {
+        assert!(!activity_price_needs_restore(Some(&json!("800.00")), "800"));
+        assert!(activity_price_needs_restore(Some(&json!("799.99")), "800"));
+        assert!(activity_price_needs_restore(None, "800"));
+    }
+
+    #[test]
+    fn failed_price_restore_deactivates_only_the_product() {
+        assert_eq!(
+            activity_recovery_decision(Some(&json!("799")), "800", Some(false)),
+            ActivityRecoveryDecision::DeactivateProduct
+        );
+        assert_eq!(
+            activity_recovery_decision(Some(&json!("800")), "800", Some(false)),
+            ActivityRecoveryDecision::Keep
+        );
+    }
+
+    #[test]
+    fn future_actions_always_require_deactivation() {
+        assert!(should_deactivate_future_action(true));
+        assert!(!should_deactivate_future_action(false));
+    }
+    #[test]
+    fn future_action_is_detected_from_start_date() {
+        assert!(action_starts_in_future(
+            &json!({ "date_from": "2026-08-31T00:00:00Z" }),
+            chrono::DateTime::parse_from_rfc3339("2026-08-24T00:00:00Z")
+                .unwrap()
+                .with_timezone(&chrono::Utc),
+        ));
+        assert!(!action_starts_in_future(
+            &json!({ "date_from": "2026-08-20T00:00:00Z" }),
+            chrono::DateTime::parse_from_rfc3339("2026-08-24T00:00:00Z")
+                .unwrap()
+                .with_timezone(&chrono::Utc),
+        ));
+    }
+
+    #[test]
+    fn activity_product_label_prefers_offer_id_for_log_lookup() {
+        let item = json!({ "product_id": 5087418709i64, "offer_id": "4180448478" });
+        assert_eq!(
+            activity_product_label(&item, None, 5087418709),
+            "offer_id 4180448478 (product_id 5087418709)"
+        );
+    }
+
+    #[test]
+    fn configured_action_ids_ignore_incomplete_rules_and_deduplicate() {
+        let configs = vec![
+            ListingMaintenanceActionConfig {
+                category_id: 1,
+                category_name: None,
+                action_id: 10,
+                action_title: None,
+                action_price: "800".into(),
+                action_stock: 1,
+            unit_cost: None,
+            },
+            ListingMaintenanceActionConfig {
+                category_id: 2,
+                category_name: None,
+                action_id: 10,
+                action_title: None,
+                action_price: "801".into(),
+                action_stock: 1,
+            unit_cost: None,
+            },
+            ListingMaintenanceActionConfig {
+                category_id: 3,
+                category_name: None,
+                action_id: 0,
+                action_title: None,
+                action_price: "800".into(),
+                action_stock: 1,
+            unit_cost: None,
+            },
+        ];
+
+        assert_eq!(configured_action_ids(&configs), HashSet::from([10]));
+    }
+
+    #[test]
+    fn activity_product_price_reads_nested_price_fields() {
+        let item = json!({
+            "product": {
+                "marketing_seller_price": "800.00",
+                "product_id": "123"
+            }
+        });
+
+        assert_eq!(action_product_id(&item), Some(123));
+        assert!(!activity_price_needs_restore(
+            item.pointer("/product/marketing_seller_price"),
+            "800"
+        ));
+    }
+
+    #[test]
     fn builds_action_payload_with_resolved_product_id() {
         let candidate = json!({ "price": "1000" });
         let config = ListingMaintenanceActionConfig {
@@ -656,6 +1201,7 @@ mod tests {
             action_title: None,
             action_price: "800".into(),
             action_stock: 50,
+            unit_cost: None,
         };
 
         let payload = build_action_payload(&candidate, &config, 123).unwrap();
@@ -666,6 +1212,14 @@ mod tests {
         assert_eq!(payload["discount"], 20);
     }
 }
+
+
+    #[test]
+    fn activity_logs_do_not_contain_question_mark_placeholders() {
+        let source = include_str!("listing_maintenance.rs");
+        let placeholder = ['?', '?'].iter().collect::<String>();
+        assert!(!source.contains(&placeholder));
+    }
 
 #[cfg(test)]
 mod schedule_contract_tests {

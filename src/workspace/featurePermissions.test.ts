@@ -8,4 +8,13 @@ describe('featurePermissions', () => {
     expect(canAccessPage(new Set(['gallery.upload']), 'materialAiImage')).toBe(false);
     expect(canAccessPage(new Set(['*']), 'materialAiImage')).toBe(true);
   });
+
+  it('limits membership subscription to the beta feature flag', () => {
+    expect(PAGE_FEATURE_MAP.license).toBe('membership.subscription');
+    expect(canAccessPage(new Set(['membership.subscription']), 'license', 'admin')).toBe(true);
+    expect(canAccessPage(new Set(['membership.subscription']), 'license', 'beta')).toBe(true);
+    expect(canAccessPage(new Set(['membership.subscription']), 'license', 'member')).toBe(false);
+    expect(canAccessPage(new Set(['*']), 'license', 'member')).toBe(false);
+    expect(canAccessPage(new Set(), 'license')).toBe(false);
+  });
 });

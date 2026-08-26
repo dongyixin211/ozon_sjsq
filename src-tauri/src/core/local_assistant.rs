@@ -1,15 +1,15 @@
+use crate::core::browser_workspace;
 use crate::core::{cloud_bridge, commands, device, models, product_catalog};
 use crate::AppState;
-use crate::core::browser_workspace;
 use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::fs::File;
-use std::path::{Path, PathBuf};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
@@ -223,10 +223,13 @@ fn list_browser_directory(input: BrowserBrowseRequest) -> Result<Value, String> 
     }
 
     let mut entries = Vec::new();
-    for entry in std::fs::read_dir(&directory).map_err(|error| format!("无法读取目录：{error}"))? {
+    for entry in std::fs::read_dir(&directory).map_err(|error| format!("无法读取目录：{error}"))?
+    {
         let entry = entry.map_err(|error| format!("无法读取目录项：{error}"))?;
         let path = entry.path();
-        let metadata = entry.metadata().map_err(|error| format!("无法读取目录项信息：{error}"))?;
+        let metadata = entry
+            .metadata()
+            .map_err(|error| format!("无法读取目录项信息：{error}"))?;
         entries.push(json!({
             "name": entry.file_name().to_string_lossy(),
             "path": path.to_string_lossy(),
@@ -235,12 +238,26 @@ fn list_browser_directory(input: BrowserBrowseRequest) -> Result<Value, String> 
         }));
     }
     entries.sort_by(|left, right| {
-        let left_dir = left.get("isDirectory").and_then(Value::as_bool).unwrap_or(false);
-        let right_dir = right.get("isDirectory").and_then(Value::as_bool).unwrap_or(false);
+        let left_dir = left
+            .get("isDirectory")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let right_dir = right
+            .get("isDirectory")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         right_dir.cmp(&left_dir).then_with(|| {
-            left.get("name").and_then(Value::as_str).unwrap_or_default()
+            left.get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
                 .to_lowercase()
-                .cmp(&right.get("name").and_then(Value::as_str).unwrap_or_default().to_lowercase())
+                .cmp(
+                    &right
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_lowercase(),
+                )
         })
     });
     Ok(json!({ "path": directory.to_string_lossy(), "entries": entries }))
@@ -315,18 +332,33 @@ fn create_browser_output(app: &tauri::AppHandle, label: String) -> Result<Value,
     }))
 }
 
-fn browser_download_response(app: &tauri::AppHandle, request_path: &str) -> Result<(String, String, Vec<u8>), String> {
-    let query = request_path.split_once('?').map(|(_, query)| query).unwrap_or_default();
+fn browser_download_response(
+    app: &tauri::AppHandle,
+    request_path: &str,
+) -> Result<(String, String, Vec<u8>), String> {
+    let query = request_path
+        .split_once('?')
+        .map(|(_, query)| query)
+        .unwrap_or_default();
     let requested_path = url::form_urlencoded::parse(query.as_bytes())
         .find_map(|(key, value)| (key == "path").then(|| value.into_owned()))
         .ok_or_else(|| "缺少下载结果路径".to_string())?;
     let path = browser_workspace::ensure_browser_workspace_path(app, &requested_path)?;
     if path.is_file() {
-        let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("result").to_string();
+        let name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or("result")
+            .to_string();
         let bytes = std::fs::read(&path).map_err(|error| format!("无法读取下载结果：{error}"))?;
         return Ok((name, "application/octet-stream".to_string(), bytes));
     }
-    let archive_name = format!("{}.zip", path.file_name().and_then(|value| value.to_str()).unwrap_or("result"));
+    let archive_name = format!(
+        "{}.zip",
+        path.file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or("result")
+    );
     let bytes = zip_directory(&path)?;
     Ok((archive_name, "application/zip".to_string(), bytes))
 }
@@ -334,15 +366,23 @@ fn browser_download_response(app: &tauri::AppHandle, request_path: &str) -> Resu
 fn zip_directory(root: &Path) -> Result<Vec<u8>, String> {
     let cursor = std::io::Cursor::new(Vec::new());
     let mut archive = zip::ZipWriter::new(cursor);
-    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
     for path in collect_files(root)? {
-        let relative = path.strip_prefix(root).map_err(|error| format!("无法读取下载结果：{error}"))?;
+        let relative = path
+            .strip_prefix(root)
+            .map_err(|error| format!("无法读取下载结果：{error}"))?;
         let name = relative.to_string_lossy().replace('\\', "/");
-        archive.start_file(name, options).map_err(|error| format!("无法创建下载压缩包：{error}"))?;
+        archive
+            .start_file(name, options)
+            .map_err(|error| format!("无法创建下载压缩包：{error}"))?;
         let mut source = File::open(&path).map_err(|error| format!("无法读取下载结果：{error}"))?;
-        std::io::copy(&mut source, &mut archive).map_err(|error| format!("无法创建下载压缩包：{error}"))?;
+        std::io::copy(&mut source, &mut archive)
+            .map_err(|error| format!("无法创建下载压缩包：{error}"))?;
     }
-    archive.finish().map_err(|error| format!("无法完成下载压缩包：{error}"))
+    archive
+        .finish()
+        .map_err(|error| format!("无法完成下载压缩包：{error}"))
         .map(|cursor| cursor.into_inner())
 }
 
@@ -350,11 +390,17 @@ fn collect_files(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
-        for entry in std::fs::read_dir(&directory).map_err(|error| format!("无法读取下载结果：{error}"))? {
-            let path = entry.map_err(|error| format!("无法读取下载结果：{error}"))?.path();
+        for entry in
+            std::fs::read_dir(&directory).map_err(|error| format!("无法读取下载结果：{error}"))?
+        {
+            let path = entry
+                .map_err(|error| format!("无法读取下载结果：{error}"))?
+                .path();
             if path.is_dir() {
                 pending.push(path);
-            } else if path.file_name().and_then(|value| value.to_str()) != Some(".browser-workspace") {
+            } else if path.file_name().and_then(|value| value.to_str())
+                != Some(".browser-workspace")
+            {
                 files.push(path);
             }
         }
@@ -362,7 +408,10 @@ fn collect_files(root: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-fn save_browser_upload(app: &tauri::AppHandle, input: BrowserUploadRequest) -> Result<Value, String> {
+fn save_browser_upload(
+    app: &tauri::AppHandle,
+    input: BrowserUploadRequest,
+) -> Result<Value, String> {
     if input.files.is_empty() {
         return Err("请至少选择一个文件".to_string());
     }
@@ -586,11 +635,12 @@ fn handle_command(app: tauri::AppHandle, input: AssistantCommandRequest) -> Resu
             to_value(commands::start_auto_listing(state, arg(&args, "request")?))
         }
         "resume_saved_auto_listing" => to_value(tauri::async_runtime::block_on(
-            app.state::<crate::core::auto_listing_scheduler::AutoListingScheduler>().resume_saved_session(
-                app.clone(),
-                arg::<String>(&args, "accountId")?.as_str(),
-                optional_arg::<String>(&args, "planId")?.as_deref(),
-            ),
+            app.state::<crate::core::auto_listing_scheduler::AutoListingScheduler>()
+                .resume_saved_session(
+                    app.clone(),
+                    arg::<String>(&args, "accountId")?.as_str(),
+                    optional_arg::<String>(&args, "planId")?.as_deref(),
+                ),
         )),
         "scheduler_status" => to_value(commands::scheduler_status(
             app.state(),
@@ -859,4 +909,3 @@ fn write_binary_response(
     stream.write_all(header.as_bytes())?;
     stream.write_all(body)
 }
-

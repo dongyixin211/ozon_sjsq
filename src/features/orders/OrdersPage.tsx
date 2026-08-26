@@ -7,6 +7,7 @@ import { LongOutput } from "../../lib/LongOutput";
 import { PathInput } from "../../lib/PathInput";
 import { parseOrderNumbers } from "../ozon/orderUtils";
 import { isLatestOrderRequest, resolveStoredOrderQuery } from "./orderQueryUtils";
+import { enrichOrderProfit, type ShopCategoryCost } from "./orderProfitUtils";
 
 interface Props {
   shops: Shop[];
@@ -208,7 +209,9 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
   const statusCounts = useMemo(() => countByStatus(summaryRows), [summaryRows]);
   const totals = useMemo(() => summarizeOrders(rows), [rows]);
   const selectedTotals = useMemo(() => summarizeOrders(selectedRows), [selectedRows]);
+  const estimatedProfit = useMemo(() => rows.reduce((sum, row) => sum + (row.estimatedGrossProfit ?? 0), 0), [rows]);
   const shopById = useMemo(() => new Map(shops.map((shop) => [shop.id, shop])), [shops]);
+  const categoryCosts = useMemo<ShopCategoryCost[]>(() => shops.flatMap((shop) => (shop.maintenanceActionConfigs ?? []).filter((config) => config.unitCost !== undefined && config.categoryName).map((config) => ({ shopId: shop.id, category: config.categoryName!, unitCost: config.unitCost! }))), [shops]);
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const pageStart = (currentPage - 1) * pageSize;
@@ -697,7 +700,7 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
                   </tr>
                 );
               })}
-              {rows.length === 0 ? <tr><td colSpan={12} className="muted">暂无历史订单。请先点击“同步 Ozon 订单”。</td></tr> : null}
+              {rows.length === 0 ? <tr><td colSpan={13} className="muted">暂无历史订单。请先点击“同步 Ozon 订单”。</td></tr> : null}
             </tbody>
           </table>
         </div>

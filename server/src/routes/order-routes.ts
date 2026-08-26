@@ -62,6 +62,7 @@ export async function orderRoutes(app: FastifyInstance) {
     const shopByExternalId = new Map(shops.rows.map((row: { id: string; external_shop_id: string; name: string }) => [row.external_shop_id, row]));
     const offerIds = [...new Set(body.orders.flatMap((order) => normalizedOfferIds(order)))];
     const categoryBySku = await readCategoryBySku(userId, offerIds);
+    const costByShopCategory = await readShopCategoryCosts(userId, shops.rows.map((row: { id: string }) => row.id));
 
     let synced = 0;
     for (const order of body.orders) {
@@ -69,6 +70,9 @@ export async function orderRoutes(app: FastifyInstance) {
       const ids = normalizedOfferIds(order);
       const category = ids.map((sku) => categoryBySku.get(sku)).find(Boolean) ?? null;
       const products = normalizeProducts(order);
+      const unitCost = shop?.id && category ? costByShopCategory.get(`${shop.id}::${category}`) : undefined;
+      const productCost = unitCost === undefined ? null : unitCost * products.reduce((sum, product) => sum + Math.max(0, product.quantity || 0), 0);
+      const estimatedGrossProfit = productCost === null || order.salesAmount === undefined ? null : order.salesAmount - productCost;
       await pool.query(
         `
         INSERT INTO order_postings (
@@ -93,6 +97,9 @@ export async function orderRoutes(app: FastifyInstance) {
           image_url,
           sales_amount,
           currency_code,
+          product_cost,
+          estimated_gross_profit,
+          finance_status,
           downloaded_at,
           download_output_path,
           raw_json,
@@ -102,7 +109,7 @@ export async function orderRoutes(app: FastifyInstance) {
         VALUES (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
           $11, $12, $13, $14, $15, $16, $17::text[], $18::jsonb,
-          $19, $20, $21, $22, $23, $24::jsonb, now(), now()
+          $19, $20, $21, $22, $23, 'pending', $24, $25, $26::jsonb, now(), now()
         )
         ON CONFLICT (user_id, external_shop_id, posting_number)
         DO UPDATE SET
@@ -151,6 +158,8 @@ export async function orderRoutes(app: FastifyInstance) {
           emptyToNull(order.imageUrl || products.find((product) => product.imageUrl)?.imageUrl),
           order.salesAmount ?? null,
           emptyToNull(order.currencyCode || products.find((product) => product.currencyCode)?.currencyCode),
+          productCost,
+          estimatedGrossProfit,
           dateOrNull(order.downloadedAt),
           emptyToNull(order.downloadOutputPath),
           order.rawJson === undefined ? null : JSON.stringify(order.rawJson),
@@ -182,6 +191,17 @@ async function readCategoryBySku(userId: string, offerIds: string[]) {
     [userId, offerIds],
   );
   return new Map(result.rows.map((row: { sku: string; product_type: string }) => [row.sku, row.product_type]));
+}
+
+async function readShopCategoryCosts(userId: string, shopIds: string[]) {
+  if (shopIds.length === 0) return new Map<string, number>();
+  const result = await pool.query(
+    `SELECT shop_id, category, unit_cost FROM shop_category_costs WHERE user_id = $1 AND shop_id = ANY($2::uuid[])`,
+    [userId, shopIds],
+  );
+  return new Map(result.rows.map((row: { shop_id: string; category: string; unit_cost: string }) => [
+    `${row.shop_id}::${row.category}`, Number(row.unit_cost),
+  ]));
 }
 
 function normalizeProducts(order: z.infer<typeof orderPostingSchema>) {

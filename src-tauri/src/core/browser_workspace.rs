@@ -12,8 +12,10 @@ pub fn create(app: &AppHandle, label: &str) -> Result<PathBuf, String> {
         .map_err(|error| format!("Unable to locate local workspace directory: {error}"))?
         .join(ROOT_DIR_NAME)
         .join(Uuid::new_v4().to_string());
-    fs::create_dir_all(&root).map_err(|error| format!("Unable to create local workspace directory: {error}"))?;
-    fs::write(root.join(".browser-workspace"), label).map_err(|error| format!("Unable to initialize local workspace directory: {error}"))?;
+    fs::create_dir_all(&root)
+        .map_err(|error| format!("Unable to create local workspace directory: {error}"))?;
+    fs::write(root.join(".browser-workspace"), label)
+        .map_err(|error| format!("Unable to initialize local workspace directory: {error}"))?;
     Ok(root)
 }
 
@@ -25,9 +27,11 @@ pub fn write_file(root: &Path, relative_path: &str, bytes: &[u8]) -> Result<(), 
         return Err("Invalid browser upload path".to_string());
     }
     if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent).map_err(|error| format!("Unable to create local file directory: {error}"))?;
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("Unable to create local file directory: {error}"))?;
     }
-    fs::write(destination, bytes).map_err(|error| format!("Unable to save browser selected file: {error}"))
+    fs::write(destination, bytes)
+        .map_err(|error| format!("Unable to save browser selected file: {error}"))
 }
 
 pub fn ensure_browser_workspace_path(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
@@ -77,6 +81,9 @@ mod tests {
     fn rejects_paths_outside_the_browser_workspace() {
         assert_eq!(sanitize_relative_path("../../secret.txt"), None);
         assert_eq!(sanitize_relative_path("C:\\secret.txt"), None);
-        assert_eq!(sanitize_relative_path("folder/item.png"), Some("folder/item.png".to_string()));
+        assert_eq!(
+            sanitize_relative_path("folder/item.png"),
+            Some("folder/item.png".to_string())
+        );
     }
 }

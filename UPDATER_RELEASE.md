@@ -1,5 +1,20 @@
 # 客户端自动更新发布
 
+## Client OSS Upload Requirement
+
+- Windows client installers, `.sig` signature files, and the client OSS update manifest must be uploaded directly from this machine to OSS.
+- Never upload installers or signatures to the production server for server-side relay to OSS; the server may only generate a short-lived PUT signing URL and receive the website manifest.
+- Required flow: production server generates a short-lived PUT URL ? this machine uses `curl.exe --upload-file` to upload directly to OSS ? this machine verifies the OSS objects and manifest.
+- If this machine has no OSS credentials, do not fall back to server relay; obtain a local upload authorization or a short-lived PUT signing URL first.
+- After release, verify the installer, `.sig`, and `releases/windows/latest.json` were uploaded directly from this machine and return HTTP `200`.
+
+
+## 发布授权门禁
+
+- 默认只允许本地修改、测试和验证；不得自动部署网页或服务端、更新正式环境、上传 OSS、更新线上清单，也不得构建或上传客户端安装包。
+- 每次发布前，必须等待用户在本次对话中明确发出“发布”“上线”“更新正式环境”等发布指令；未收到明确指令时，一律视为不允许发布。
+- 收到发布指令后，才可执行版本号更新、构建、部署、OSS 上传及发布后核验。
+
 1. 同时备份更新私钥和密码文件：`%APPDATA%\com.codex.ozon-sjsq\updater-signing.key`、`%APPDATA%\com.codex.ozon-sjsq\updater-signing.password`。任意一个丢失后，已安装客户端都无法验证新版本。
 2. 同步修改 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 中的版本号。
 3. 运行 `build-windows-exe.bat`。构建脚本会使用上述私钥生成 NSIS 更新包及 `.sig` 文件。

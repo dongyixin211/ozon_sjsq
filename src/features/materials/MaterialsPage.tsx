@@ -250,7 +250,7 @@ export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props
   const [selectedTitlePromptId, setSelectedTitlePromptId] = useState(initialTitlePromptPresetState.selectedId);
   const selectedTitlePrompt = titlePromptPresets.find((preset) => preset.id === selectedTitlePromptId)
     ?? titlePromptPresets[0];
-  const titlePrompt = selectedTitlePrompt?.prompt || initialForm.titlePrompt;
+  const titlePrompt = selectedTitlePrompt ? selectedTitlePrompt.prompt : initialForm.titlePrompt;
   const [renameSourceRoot, setRenameSourceRoot] = useState(initialForm.renameSourceRoot);
   const [renameOutputRoot, setRenameOutputRoot] = useState(initialForm.renameOutputRoot);
   const [renamePrefix, setRenamePrefix] = useState(initialForm.renamePrefix);
@@ -259,9 +259,9 @@ export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props
   const [renameError, setRenameError] = useState("");
   const [issues, setIssues] = useState<PreflightIssue[]>([]);
   const [checkingAction, setCheckingAction] = useState<MaterialAction | null>(null);
-  const updateTitlePrompt = (prompt: string) => {
+  const updateTitlePrompt = (presetId: string, prompt: string) => {
     setTitlePromptPresets((presets) => presets.map((preset) => (
-      preset.id === selectedTitlePromptId ? { ...preset, prompt } : preset
+      preset.id === presetId ? { ...preset, prompt } : preset
     )));
   };
 
@@ -273,7 +273,7 @@ export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props
     const preset: TitlePromptPreset = {
       id: window.crypto?.randomUUID?.() || "preset-" + Date.now(),
       name,
-      prompt: titlePrompt,
+      prompt: "",
     };
     setTitlePromptPresets((presets) => [...presets, preset]);
     setSelectedTitlePromptId(preset.id);
@@ -690,7 +690,11 @@ export function MaterialsPage({ mode, settings, onChanged, onJobStarted }: Props
           </div>
           <div className="field full">
             <label>标题 Prompt</label>
-            <textarea rows={6} value={titlePrompt} onChange={(event) => updateTitlePrompt(event.target.value)} />
+            <textarea
+              rows={6}
+              value={titlePrompt}
+              onChange={(event) => updateTitlePrompt(selectedTitlePrompt?.id || selectedTitlePromptId, event.target.value)}
+            />
             <p className="muted">提示词方案仅保存在当前本地客户端，不影响管理员统一的接口和模型设置。</p>
           </div>
         </div>

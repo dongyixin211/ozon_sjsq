@@ -4,6 +4,7 @@ import type { AppSettings, JobSummary, OrderPostingRow, OzonUploadQuota, Provide
 import { api } from "../../lib/api";
 import { createCloudClient, type CloudListingPreferences } from "../../lib/cloudApi";
 import { formatDate } from "../../lib/format";
+import { enrichOrderProfit, type ShopCategoryCost } from "../orders/orderProfitUtils";
 
 interface Props {
   shops: Shop[];
@@ -37,10 +38,12 @@ export function DashboardPage({ shops, jobs, settings }: Props) {
   const [displayOrderCount, setDisplayOrderCount] = useState(0);
   const [displayAwaitingPackagingCount, setDisplayAwaitingPackagingCount] = useState(0);
   const [displaySales, setDisplaySales] = useState(0);
+  const [displayProfit, setDisplayProfit] = useState(0);
   const [displayListedCount, setDisplayListedCount] = useState(0);
   const [quotaFilter, setQuotaFilter] = useState<QuotaFilter>(() => readQuotaFilter());
   const [storePageIndex, setStorePageIndex] = useState(0);
   const activeShops = shops.filter((shop) => shop.enabled);
+  const categoryCosts = useMemo<ShopCategoryCost[]>(() => shops.flatMap((shop) => (shop.maintenanceActionConfigs ?? []).filter((config) => config.unitCost !== undefined && config.categoryName).map((config) => ({ shopId: shop.id, category: config.categoryName!, unitCost: config.unitCost! }))), [shops]);
   const runningJobs = jobs.filter((job) => job.status === "running" || job.status === "queued");
   const today = dateInputValue(0);
   const cloudClient = useMemo(() => createCloudClient(settings.cloudApiBaseUrl), [settings.cloudApiBaseUrl]);
@@ -66,16 +69,17 @@ export function DashboardPage({ shops, jobs, settings }: Props) {
       results.forEach((result, index) => {
         const shop = activeShops[index];
         if (result.status === "fulfilled") {
-          rows.push(...result.value.map((row) => ({
+          rows.push(...result.value.map((row) => enrichOrderProfit({
             ...row,
             shopId: row.shopId ?? shop.id,
             shopName: row.shopName ?? shop.name,
-          })));
+          }, categoryCosts)));
         } else {
           errors.push(`${shop.name}: ${String(result.reason)}`);
         }
       });
       setOrderRows(rows);
+      setDisplayProfit(rows.reduce((sum, row) => sum + (row.actualProfit ?? row.estimatedGrossProfit ?? 0), 0));
       if (rows.length > 0) {
         syncShopsWithLimit(activeShops, cloudClient, DASHBOARD_SYNC_CONCURRENCY)
           .then(() => cloudClient.syncOrders(rows))

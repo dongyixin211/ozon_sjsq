@@ -59,7 +59,7 @@ export function AuthGate({ settings, children }: Props) {
 
   const setCurrentUser = useCallback((nextUser: CloudUser | null) => {
     userRef.current = nextUser;
-    if (nextUser && hasActiveMembership(nextUser)) {
+    if (nextUser && canEnterWorkspace(nextUser)) {
       lastVerifiedUserRef.current = nextUser;
     }
     setUser(nextUser);
@@ -81,12 +81,12 @@ export function AuthGate({ settings, children }: Props) {
       silentAuthFailureCountRef.current = 0;
       setFeatures(result.features ?? []);
       setCurrentUser(result.user);
-      setGateState(hasActiveMembership(result.user) ? "active" : "expired");
+      setGateState(canEnterWorkspace(result.user) ? "active" : "expired");
       setMessage("");
     } catch (error) {
       if (isAuthFailure(error)) {
         const cachedUser = userRef.current ?? lastVerifiedUserRef.current;
-        const canKeepCurrentPage = options.silent && (stateRef.current === "active" || Boolean(cachedUser && hasActiveMembership(cachedUser)));
+        const canKeepCurrentPage = options.silent && (stateRef.current === "active" || Boolean(cachedUser && canEnterWorkspace(cachedUser)));
         if (canKeepCurrentPage) {
           silentAuthFailureCountRef.current += 1;
           if (silentAuthFailureCountRef.current < SILENT_AUTH_FAILURE_LIMIT) {
@@ -114,7 +114,7 @@ export function AuthGate({ settings, children }: Props) {
       }
       silentAuthFailureCountRef.current = 0;
       const cachedUser = userRef.current ?? lastVerifiedUserRef.current;
-      const canKeepCurrentPage = stateRef.current === "active" || Boolean(cachedUser && hasActiveMembership(cachedUser));
+      const canKeepCurrentPage = stateRef.current === "active" || Boolean(cachedUser && canEnterWorkspace(cachedUser));
       if (canKeepCurrentPage) {
         if (cachedUser) {
           setCurrentUser(cachedUser);
@@ -136,7 +136,7 @@ export function AuthGate({ settings, children }: Props) {
   useEffect(() => {
     verifySession().catch((error) => {
       const cachedUser = userRef.current ?? lastVerifiedUserRef.current;
-      if (cachedUser && hasActiveMembership(cachedUser)) {
+      if (cachedUser && canEnterWorkspace(cachedUser)) {
         setCurrentUser(cachedUser);
         setGateState("active");
       } else {
@@ -192,7 +192,7 @@ export function AuthGate({ settings, children }: Props) {
         ? await client.login(payload)
         : await client.register({ ...payload, licenseKey: licenseKey.trim() || undefined });
       setCurrentUser(result.user);
-      setGateState(hasActiveMembership(result.user) ? "active" : "expired");
+      setGateState(canEnterWorkspace(result.user) ? "active" : "expired");
       setCloudToken(result.token);
       setMessage(hasActiveMembership(result.user) ? "登录成功。" : "登录成功，请兑换授权密钥后继续使用。");
     } catch (error) {
@@ -391,6 +391,10 @@ function CloudSyncGate({ settings, children, userId }: CloudSyncGateProps) {
 function hasActiveMembership(user: CloudUser | null) {
   if (!user?.membershipExpiresAt) return false;
   return new Date(user.membershipExpiresAt).getTime() > Date.now();
+}
+
+function canEnterWorkspace(user: CloudUser | null) {
+  return hasActiveMembership(user) || user?.role === "admin" || user?.role === "beta";
 }
 
 function readableError(error: unknown) {
