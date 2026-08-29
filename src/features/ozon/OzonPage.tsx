@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from 'react';
 import type { AppSettings, CategoryOption, FollowAutomationRequest, JobSummary, ListingMaintenanceActionConfig, ListingMaintenanceRequest, OrderPostingRow, OzonProductRow, PreflightIssue, ProductAnalyticsRow, Shop, ShopDraft, TemplateSummary, WarehouseOption } from "@shared/types";
-import { api } from "../../lib/api";
+import { api, type OzonCookieSubjectStatus } from "../../lib/api";
 import { PathInput } from "../../lib/PathInput";
 import { LongOutput } from "../../lib/LongOutput";
 import { hasBlockingIssues, PreflightPanel } from "../../lib/PreflightPanel";
@@ -19,7 +19,7 @@ interface Props {
   onHeaderChange?: (content: ReactNode | null) => void;
 }
 
-type TabKey = "upload" | "update" | "orders" | "follow" | "inventory" | "analytics" | "api";
+type TabKey = "upload" | "update" | "orders" | "follow" | "inventory" | "colorSample" | "analytics" | "api";
 type InventoryMode = "products" | "actions";
 type CategoryUpdateMode = "stock" | "price" | "both";
 type OperationFeedback = { tone: "success" | "error" | "running"; message: string };
@@ -31,11 +31,21 @@ const TASK_TABS: Array<{ key: TabKey; label: string; description: string; primar
   { key: "orders", label: "下载订单文件", description: "按订单或货件编号下载标签、条码、拣货单和货号素材。", primaryAction: "去下载" },
   { key: "follow", label: "跟卖同步", description: "把主店商品补齐到跟卖店铺，并按 3 倍售价上架。", primaryAction: "去同步" },
   { key: "inventory", label: "库存价格活动", description: "查询商品后批量补库存、改价、生成条码或申报活动。", primaryAction: "去运维" },
+  { key: "colorSample", label: "颜色样板", description: "扫描在售的合并商品，并把当前首图更新为颜色样板。", primaryAction: "去更新" },
   { key: "analytics", label: "浏览量与合并", description: "查看商品浏览量，并将同类目商品每 20 个合并为一张商品卡。", primaryAction: "去分析" },
   { key: "api", label: "接口诊断", description: "检查 Ozon 连接和接口原始结果。", primaryAction: "去诊断" },
 ];
 const HIDDEN_TASK_TAB_KEYS: TabKey[] = ["orders", "follow", "analytics", "api"];
 const VISIBLE_TASK_TABS = TASK_TABS.filter((item) => !HIDDEN_TASK_TAB_KEYS.includes(item.key));
+
+interface ColorSampleProduct {
+  productId: number;
+  offerId: string;
+  name: string;
+  imageUrl?: string;
+  status?: "success" | "error";
+  message?: string;
+}
 
 interface ActionRow {
   id: number;
@@ -350,6 +360,8 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
   const [result, setResult] = useState("");
   const [friendlyMessage, setFriendlyMessage] = useState("");
   const [friendlyTone, setFriendlyTone] = useState<"info" | "error">("info");
+  const [cookieSubjects, setCookieSubjects] = useState<OzonCookieSubjectStatus[]>([]);
+  const [cookieChecking, setCookieChecking] = useState(false);
   const [inventoryFeedback, setInventoryFeedback] = useState<OperationFeedback | null>(null);
   const [issues, setIssues] = useState<PreflightIssue[]>([]);
   const [checking, setChecking] = useState(false);
@@ -445,6 +457,9 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
   const [analyticsRows, setAnalyticsRows] = useState<ProductAnalyticsRow[]>([]);
   const [selectedAnalyticsProductIds, setSelectedAnalyticsProductIds] = useState<number[]>([]);
   const [mergeConfirmPending, setMergeConfirmPending] = useState(false);
+  const [colorSampleProducts, setColorSampleProducts] = useState<ColorSampleProduct[]>([]);
+  const [colorSampleLoading, setColorSampleLoading] = useState(false);
+  const [colorSampleUpdating, setColorSampleUpdating] = useState(false);
 
   const uploadRequest = () => ({
     cloudApiBaseUrl: settings.cloudApiBaseUrl,
@@ -560,6 +575,27 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
   const currentMainShop = currentShop?.followsShopId ? shops.find((shop) => shop.id === currentShop.followsShopId) : undefined;
   const analyticsMaxDate = dateInputValue(0);
   const visibleAnalyticsRows = analyticsRows.filter((row) => row.cardViews >= minimumCardViews);
+  const reportCookieStatusError = (error: unknown) => {
+    setFriendlyTone("error");
+    setFriendlyMessage(friendlyError(error));
+  };
+  const loadOzonCookieSubjects = () => api.listOzonCookieSubjects()
+    .then(setCookieSubjects)
+    .catch(reportCookieStatusError);
+  const checkOzonCookieSubjects = async () => {
+    setCookieChecking(true);
+    try {
+      setCookieSubjects(await api.checkOzonCookieSubjects());
+    } catch (error) {
+      reportCookieStatusError(error);
+    } finally {
+      setCookieChecking(false);
+    }
+  };
+
+  useEffect(() => {
+    loadOzonCookieSubjects();
+  }, []);
 
   useEffect(() => {
     if (shops.length === 0) return;
@@ -1502,6 +1538,49 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
     setResult(JSON.stringify(data, null, 2));
   };
 
+  const loadColorSampleProducts = async () => {
+    if (!shopId) throw new Error("请先选择店铺");
+    setColorSampleLoading(true);
+    try {
+      const data = await api.listColorSampleProducts(shopId);
+      setColorSampleProducts(data.items);
+      setFriendlyMessage(`已扫描到 ${data.items.length} 个在售合并商品。`);
+    } finally {
+      setColorSampleLoading(false);
+    }
+  };
+
+  const updateColorSampleProducts = async (productIds: number[]) => {
+    if (!shopId) throw new Error("请先选择店铺");
+    const targets = colorSampleProducts.filter((product) => productIds.includes(product.productId));
+    if (targets.length === 0) throw new Error("没有可更新的商品");
+    setColorSampleUpdating(true);
+    let succeeded = 0;
+    let failed = 0;
+    try {
+      for (const product of targets) {
+        try {
+          await api.updateColorSampleProduct(shopId, product.productId);
+          succeeded += 1;
+          setColorSampleProducts((current) => current.map((item) => item.productId === product.productId
+            ? { ...item, status: "success", message: "已更新" }
+            : item));
+        } catch (error) {
+          failed += 1;
+          setColorSampleProducts((current) => current.map((item) => item.productId === product.productId
+            ? { ...item, status: "error", message: friendlyError(error) }
+            : item));
+        }
+      }
+      const message = `更新完成：成功 ${succeeded} 个，失败 ${failed} 个。`;
+      setFriendlyMessage(message);
+      setFriendlyTone(failed > 0 ? "error" : "info");
+      setResult(message);
+    } finally {
+      setColorSampleUpdating(false);
+    }
+  };
+
   const applyTemplate = (payload: unknown, status: string) => {
     setTemplateProduct(payload);
     setTemplateJson(JSON.stringify(payload, null, 2));
@@ -1737,6 +1816,10 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
 
   useEffect(() => () => onHeaderChange?.(null), [onHeaderChange]);
 
+  useEffect(() => {
+    setColorSampleProducts([]);
+  }, [shopId]);
+
   if (!shopCenterOpen) {
     return (
       <div className="content-grid">
@@ -1753,6 +1836,9 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
         />
         <ShopManagementPanel
           shops={shops}
+          cookieSubjects={cookieSubjects}
+          cookieChecking={cookieChecking}
+          onCheckCookies={checkOzonCookieSubjects}
           selectedShopId={shopId}
           onSelectShop={setShopId}
           onOpenShopCenter={openShopCenter}
@@ -2430,6 +2516,17 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
         </>
       ) : null}
 
+      {tab === "colorSample" ? (
+        <ColorSamplePanel
+          products={colorSampleProducts}
+          loading={colorSampleLoading}
+          updating={colorSampleUpdating}
+          scan={() => run(loadColorSampleProducts)}
+          updateAll={() => run(async () => updateColorSampleProducts(colorSampleProducts.map((product) => product.productId)))}
+          updateOne={(productId) => run(async () => updateColorSampleProducts([productId]))}
+        />
+      ) : null}
+
       {tab === "analytics" ? (
         <ProductAnalyticsPanel
           dateFrom={analyticsDateFrom}
@@ -2578,6 +2675,9 @@ function ShopMaintenanceHomePanel(props: {
 
 function ShopManagementPanel(props: {
   shops: Shop[];
+  cookieSubjects: OzonCookieSubjectStatus[];
+  cookieChecking: boolean;
+  onCheckCookies: () => void;
   selectedShopId: string;
   onSelectShop: (id: string) => void;
   onOpenShopCenter: (id: string) => void;
@@ -2586,6 +2686,15 @@ function ShopManagementPanel(props: {
 }) {
   const pageSize = 10;
   const [keyword, setKeyword] = useState("");
+  const cookieStatusByShopId = useMemo(() => {
+    const statuses = new Map<string, { subjectId: string; status: OzonCookieSubjectStatus["cookieStatus"]; cookieStored: boolean }>();
+    for (const subject of props.cookieSubjects) {
+      for (const shop of subject.shops) {
+        statuses.set(shop.id, { subjectId: subject.subjectId, status: subject.cookieStatus, cookieStored: shop.cookieStored });
+      }
+    }
+    return statuses;
+  }, [props.cookieSubjects]);
   const [page, setPage] = useState(1);
   const normalizedKeyword = keyword.trim().toLowerCase();
   const filteredShops = normalizedKeyword
@@ -2618,6 +2727,7 @@ function ShopManagementPanel(props: {
             <p className="muted">先维护店铺资料，再进入功能中心操作上架、更新、订单文件、库存和活动。</p>
           </div>
           <div className="toolbar">
+            <button className="secondary-button" disabled={props.cookieChecking} onClick={props.onCheckCookies}>{props.cookieChecking ? "正在检查..." : "检查 Cookie"}</button>
             <button className="primary-button" onClick={props.onCreateShop}>新增店铺</button>
           </div>
         </div>
@@ -2660,6 +2770,8 @@ function ShopManagementPanel(props: {
                 <tr>
                   <th>店铺</th>
                   <th>账号</th>
+                  <th>主体</th>
+                  <th>Cookie 状态</th>
                   <th>类型</th>
                   <th>商品水印</th>
                   <th>账号状态</th>
@@ -2680,6 +2792,13 @@ function ShopManagementPanel(props: {
                       </div>
                     </td>
                     <td>{shop.clientId}</td>
+                    <td>{cookieStatusByShopId.get(shop.id)?.subjectId || "未绑定"}</td>
+                    <td>{(() => {
+                      const cookie = cookieStatusByShopId.get(shop.id);
+                      const status = !cookie?.cookieStored ? "missing" : cookie.status;
+                      const label = status === "valid" ? "Cookie 有效" : status === "invalid" ? "Cookie 已失效" : status === "stored" ? "等待检测" : "Cookie 缺失";
+                      return <span className={"cookie-status is-" + status}>{label}</span>;
+                    })()}</td>
                     <td>{(shop.shopRole ?? "main") === "follower" ? "跟卖店铺" : "主店"}</td>
                     <td><strong className={shop.watermarkPath ? "green-text" : "red-text"}>{shop.watermarkPath ? "已设置" : "未设置"}</strong></td>
                     <td><strong className={shop.apiKeyStored ? "green-text" : "red-text"}>{shop.apiKeyStored ? "在线" : "离线"}</strong></td>
@@ -3331,6 +3450,61 @@ function FollowSyncPanel(props: {
           <span>{isFollower ? "当前跟卖店铺还没有选择主店。" : "当前主店下还没有配置跟卖店铺。"}</span>
         </section>
       ) : null}
+    </>
+  );
+}
+
+function ColorSamplePanel(props: {
+  products: ColorSampleProduct[];
+  loading: boolean;
+  updating: boolean;
+  scan: () => void;
+  updateAll: () => void;
+  updateOne: (productId: number) => void;
+}) {
+  const updatableCount = props.products.filter((product) => product.imageUrl).length;
+  return (
+    <>
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <h2>合并商品颜色样板更新</h2>
+            <p className="muted">扫描当前店铺在售且已合并的商品，使用商品当前首图覆盖颜色样板，不需要货号或 Excel。</p>
+          </div>
+          <div className="toolbar">
+            <button className="secondary-button" disabled={props.loading || props.updating} onClick={props.scan}>
+              {props.loading ? "扫描中" : "扫描在售合并商品"}
+            </button>
+            <button className="primary-button" disabled={updatableCount === 0 || props.loading || props.updating} onClick={props.updateAll}>
+              {props.updating ? "更新中" : "更新全部颜色样板"}
+            </button>
+          </div>
+        </div>
+        <div className="shop-center-summary">
+          <div className="shop-summary-item"><span>扫描结果</span><strong>{props.products.length} 个</strong></div>
+          <div className="shop-summary-item"><span>可更新</span><strong>{updatableCount} 个</strong></div>
+          <div className="shop-summary-item"><span>缺少首图</span><strong>{props.products.length - updatableCount} 个</strong></div>
+        </div>
+      </section>
+      <section className="panel">
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>首图</th><th>货号</th><th>商品</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>
+              {props.products.map((product) => (
+                <tr key={product.productId}>
+                  <td>{product.imageUrl ? <img src={product.imageUrl} alt="" style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 8 }} /> : "无首图"}</td>
+                  <td>{product.offerId}</td>
+                  <td><strong>{product.name || "-"}</strong><div className="muted">商品 ID: {product.productId}</div></td>
+                  <td><span className={product.status === "error" ? "badge warn" : "badge neutral"}>{product.message || "待更新"}</span></td>
+                  <td><button className="secondary-button" disabled={!product.imageUrl || props.updating} onClick={() => props.updateOne(product.productId)}>更新</button></td>
+                </tr>
+              ))}
+              {props.products.length === 0 ? <tr><td colSpan={5} className="muted">点击“扫描在售合并商品”加载数据。</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </>
   );
 }
@@ -4124,7 +4298,7 @@ function ActionProductTable(props: {
                   ) : null}
                 </td>
                 <td><ProductSummary product={product} setResult={props.setResult} /></td>
-                <td>{[product.price, product.currencyCode].filter(Boolean).join(" ") || "-"}</td>
+                <td>{[product.price, "CNY"].filter(Boolean).join(" ") || "-"}</td>
                 <td>
                   <div>{product.actionPrice || "-"}</div>
                   {(product.minActionPrice || product.maxActionPrice) ? (
@@ -4335,7 +4509,7 @@ function InventoryTable(props: {
                 <td>{product.name || "-"}</td>
                 <td>{[product.categoryName || product.categoryId, product.typeName || product.typeId].filter(Boolean).join(" / ") || "-"}</td>
                 <td>{product.stockSummary || "-"}</td>
-                <td>{[product.price, product.oldPrice ? `划线 ${product.oldPrice}` : "", product.currencyCode].filter(Boolean).join(" / ") || "-"}</td>
+                <td>{[product.price, product.oldPrice ? `划线 ${product.oldPrice}` : "", "CNY"].filter(Boolean).join(" / ") || "-"}</td>
                 <td>{product.hasBarcode === false ? "无" : "有/未知"}</td>
               </tr>
             ))}

@@ -171,9 +171,19 @@ impl OzonSellerWebClient {
             .await
             .context("Ozon 后台连接失败")?;
         let status = response.status();
+        let response_url = response.url().to_string();
         let text = response.text().await.unwrap_or_default();
         if !status.is_success() {
+            if is_ozon_challenge_error(status.as_u16(), &text) {
+                anyhow::bail!("Ozon \u{540e}\u{53f0}\u{89e6}\u{53d1}\u{5b89}\u{5168}\u{9a8c}\u{8bc1}\u{ff08}HTTP 403\u{ff09}\u{3002}\u{8bf7}\u{91cd}\u{65b0}\u{767b}\u{5f55} Ozon \u{540e}\u{53f0}\u{ff0c}\u{5e76}\u{91cd}\u{65b0}\u{5bfc}\u{5165}\u{6700}\u{65b0} Cookie \u{6216} HAR \u{540e}\u{518d}\u{8bd5}\u{3002}")
+            }
+            if is_cookie_auth_error(status.as_u16(), &response_url, &text) {
+                anyhow::bail!("Ozon Cookie 已失效或登录状态已退出。请打开对应主体的 Ozon 后台重新登录，然后在“上架”页面重新同步 Cookie")
+            }
             anyhow::bail!("Ozon 后台 HTTP {}: {}", status.as_u16(), text);
+        }
+        if is_cookie_auth_error(status.as_u16(), &response_url, &text) {
+            anyhow::bail!("Ozon Cookie 已失效或登录状态已退出。请打开对应主体的 Ozon 后台重新登录，然后在“上架”页面重新同步 Cookie")
         }
         serde_json::from_str(&text).context("Ozon 后台返回不是合法 JSON")
     }
@@ -283,6 +293,37 @@ impl ChromeFetchSession {
         })
     }
 
+    async fn validate_login(&mut self) -> Result<CookieValidationStatus> {
+        self.cdp
+            .send(
+                "Page.navigate",
+                json!({ "url": format!("{SELLER_BASE}/app/dashboard/main") }),
+            )
+            .await
+            .context("Failed to open Ozon cookie validation page")?;
+        sleep(Duration::from_secs(4)).await;
+        let data = self
+            .cdp
+            .send(
+                "Runtime.evaluate",
+                json!({
+                    "expression": "({ url: location.href, text: document.body ? document.body.innerText.slice(0, 1000) : '' })",
+                    "returnByValue": true
+                }),
+            )
+            .await
+            .context("Failed to read Ozon cookie validation page")?;
+        let value = data
+            .pointer("/result/value")
+            .context("Ozon cookie validation returned no result")?;
+        let url = value.get("url").and_then(Value::as_str).unwrap_or_default();
+        let text = value
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        Ok(classify_cookie_validation(200, url, text))
+    }
+
     async fn post_json(&mut self, endpoint: &str, payload: Value) -> Result<Value> {
         let headers = json!({
             "accept": "application/json, text/plain, */*",
@@ -329,9 +370,19 @@ impl ChromeFetchSession {
             .pointer("/result/value")
             .context("Chrome 请求没有返回结果")?;
         let status = value.get("status").and_then(Value::as_i64).unwrap_or(0);
+        let url = value.get("url").and_then(Value::as_str).unwrap_or("");
         let text = value.get("text").and_then(Value::as_str).unwrap_or("");
         if !(200..300).contains(&status) {
+            if is_ozon_challenge_error(status as u16, text) {
+                anyhow::bail!("Ozon \u{540e}\u{53f0}\u{89e6}\u{53d1}\u{5b89}\u{5168}\u{9a8c}\u{8bc1}\u{ff08}HTTP 403\u{ff09}\u{3002}\u{8bf7}\u{91cd}\u{65b0}\u{767b}\u{5f55} Ozon \u{540e}\u{53f0}\u{ff0c}\u{5e76}\u{91cd}\u{65b0}\u{5bfc}\u{5165}\u{6700}\u{65b0} Cookie \u{6216} HAR \u{540e}\u{518d}\u{8bd5}\u{3002}")
+            }
+            if is_cookie_auth_error(status as u16, url, text) {
+                anyhow::bail!("Ozon Cookie 已失效或登录状态已退出。请打开对应主体的 Ozon 后台重新登录，然后在“上架”页面重新同步 Cookie")
+            }
             anyhow::bail!("Ozon 后台浏览器 HTTP {status}: {}", text_excerpt(text));
+        }
+        if is_cookie_auth_error(status as u16, url, text) {
+            anyhow::bail!("Ozon Cookie 已失效或登录状态已退出。请打开对应主体的 Ozon 后台重新登录，然后在“上架”页面重新同步 Cookie")
         }
         serde_json::from_str(text).context("Ozon 后台浏览器返回不是合法 JSON")
     }
@@ -564,6 +615,43 @@ pub fn normalize_cookie_input(raw: &str) -> Option<String> {
     Some(text.to_string())
 }
 
+pub fn cookie_value(cookie: &str, name: &str) -> Option<String> {
+    parse_cookie_pairs(cookie)
+        .into_iter()
+        .find_map(|(current_name, value)| (current_name == name).then_some(value))
+}
+
+pub fn cookie_subject_id(cookie: &str) -> Option<String> {
+    ["__Secure-user-id", "__Secure-product-user-id"]
+        .into_iter()
+        .filter_map(|name| cookie_value(cookie, name))
+        .map(|value| value.trim().to_string())
+        .find(|value| !value.is_empty() && value != "0")
+}
+
+pub fn with_cookie_value(cookie: &str, name: &str, value: &str) -> String {
+    let mut found = false;
+    let mut pairs = parse_cookie_pairs(cookie)
+        .into_iter()
+        .map(|(current_name, current_value)| {
+            if current_name == name {
+                found = true;
+                (current_name, value.to_string())
+            } else {
+                (current_name, current_value)
+            }
+        })
+        .collect::<Vec<_>>();
+    if !found {
+        pairs.push((name.to_string(), value.to_string()));
+    }
+    pairs
+        .into_iter()
+        .map(|(current_name, current_value)| format!("{current_name}={current_value}"))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 fn cookie_from_curl_header(text: &str) -> Option<String> {
     for marker in ["Cookie:", "cookie:"] {
         let Some(start) = text.find(marker).map(|index| index + marker.len()) else {
@@ -727,6 +815,70 @@ fn parse_cookie_pairs(cookie: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CookieValidationStatus {
+    Valid,
+    Invalid,
+    Unknown,
+}
+
+pub async fn validate_cookie(company_id: &str, cookie: &str) -> CookieValidationStatus {
+    let config = SellerWebConfig {
+        company_id: company_id.to_string(),
+        cookie: cookie.to_string(),
+        user_agent: default_user_agent().into(),
+        accept_language: "zh-Hans".into(),
+        referer: format!("{SELLER_BASE}/app/dashboard/main"),
+        x_o3_app_name: "seller-ui".into(),
+        x_o3_language: "zh-Hans".into(),
+        x_o3_page_type: "Dashboard".into(),
+    };
+    match ChromeFetchSession::new(&config).await {
+        Ok(mut session) => session
+            .validate_login()
+            .await
+            .unwrap_or(CookieValidationStatus::Unknown),
+        Err(_) => CookieValidationStatus::Unknown,
+    }
+}
+
+fn classify_cookie_validation(status: u16, url: &str, text: &str) -> CookieValidationStatus {
+    let url = url.to_ascii_lowercase();
+    let text = text.to_ascii_lowercase();
+    if status == 401
+        || status == 403
+        || url.contains("/signin")
+        || url.contains("/login")
+        || text.contains("unauthorized")
+        || text.contains("not authenticated")
+    {
+        CookieValidationStatus::Invalid
+    } else if (200..300).contains(&status)
+        && url.contains("seller.ozon.ru/app/dashboard")
+        && !url.contains("__rr=")
+    {
+        CookieValidationStatus::Valid
+    } else {
+        CookieValidationStatus::Unknown
+    }
+}
+
+fn is_cookie_auth_error(status: u16, url: &str, text: &str) -> bool {
+    let url = url.to_ascii_lowercase();
+    let text = text.to_ascii_lowercase();
+    status == 401
+        || url.contains("/signin")
+        || url.contains("/login")
+        || text.contains("unauthorized")
+        || text.contains("not authenticated")
+}
+
+fn is_ozon_challenge_error(status: u16, text: &str) -> bool {
+    status == 403
+        || text.to_ascii_lowercase().contains("challenge.html")
+        || text.contains("challengeURL")
+}
+
 fn text_excerpt(text: &str) -> String {
     let mut excerpt = text.chars().take(1000).collect::<String>();
     if text.chars().count() > 1000 {
@@ -804,6 +956,62 @@ mod tests {
                 ("token".to_string(), "a=b=c".to_string()),
                 ("empty".to_string(), "".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn prefers_non_zero_secure_user_id_for_cookie_subject() {
+        assert_eq!(
+            cookie_subject_id("__Secure-user-id=244; __Secure-product-user-id=999").as_deref(),
+            Some("244")
+        );
+    }
+
+    #[test]
+    fn falls_back_to_product_user_id_when_secure_user_id_is_zero() {
+        assert_eq!(
+            cookie_subject_id("__Secure-user-id=0; __Secure-product-user-id=999").as_deref(),
+            Some("999")
+        );
+    }
+
+    #[test]
+    fn rejects_zero_cookie_subject_ids() {
+        assert_eq!(
+            cookie_subject_id("__Secure-user-id=0; __Secure-product-user-id=0"),
+            None
+        );
+    }
+
+    #[test]
+    fn classifies_cookie_validation_responses() {
+        assert_eq!(
+            classify_cookie_validation(200, "https://seller.ozon.ru/app/dashboard/main", "{}"),
+            CookieValidationStatus::Valid
+        );
+        assert_eq!(
+            classify_cookie_validation(
+                401,
+                "https://seller.ozon.ru/api/report/status",
+                "unauthorized"
+            ),
+            CookieValidationStatus::Invalid
+        );
+        assert_eq!(
+            classify_cookie_validation(307, "https://seller.ozon.ru/app/dashboard/main?__rr=1", ""),
+            CookieValidationStatus::Unknown
+        );
+        assert_eq!(
+            classify_cookie_validation(200, "https://seller.ozon.ru/app/registration/signin", ""),
+            CookieValidationStatus::Invalid
+        );
+        assert_eq!(
+            classify_cookie_validation(
+                503,
+                "https://seller.ozon.ru/api/report/status",
+                "temporarily unavailable"
+            ),
+            CookieValidationStatus::Unknown
         );
     }
 

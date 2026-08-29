@@ -68,3 +68,16 @@ test("admin overview binds period values and exposes user resource metrics", () 
   assert.match(index, /app\.get\("\/admin"[\s\S]*?Cache-Control/);
   assert.match(index, /app\.get\("\/admin\/ui\/\*"[\s\S]*?Cache-Control/);
 });
+
+
+test("admin membership payments page keeps the login script parseable", () => {
+  const html = fs.readFileSync(new URL("./public/admin.html", import.meta.url), "utf8");
+  assert.match(html, /id="page-membershipPayments"/);
+  assert.match(html, /id="loadMembershipPayments"/);
+  assert.match(html, /membershipPayments:\s*\[/);
+  assert.match(html, /membershipPayments:\s*loadMembershipPayments/);
+  const script = html.match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "";
+  assert.doesNotThrow(() => new Function(script));
+  assert.match(html, /paymentPlanLabel/);
+  assert.match(html, /paymentStatusLabel/);
+});

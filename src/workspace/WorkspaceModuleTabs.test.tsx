@@ -45,7 +45,7 @@ vi.mock("../lib/updater", () => ({
 
 vi.mock("../features/auth/AuthGate", () => ({
   AuthGate: ({ children }: { children: React.ReactNode }) => (
-    <FeaturesProvider features={["*"]} userId="test-user" role="admin">
+    <FeaturesProvider features={["*"]} userId="test-user" role="admin" membershipActive={true}>
       {children}
     </FeaturesProvider>
   ),
@@ -73,7 +73,7 @@ afterEach(() => {
 
 describe("WorkspaceModuleTabs", () => {
   it("renders asset pages as accessible tabs and keeps the current page selected", () => {
-    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin"><WorkspaceModuleTabs page="imagePending" onNavigate={vi.fn()} /></FeaturesProvider>);
+    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin" membershipActive={true}><WorkspaceModuleTabs page="imagePending" onNavigate={vi.fn()} /></FeaturesProvider>);
 
     const tabs = screen.getByRole("tablist", { name: "素材页面" });
     expect(within(tabs).getAllByRole("tab")).toHaveLength(9);
@@ -83,7 +83,7 @@ describe("WorkspaceModuleTabs", () => {
 
   it("renders listing pages without the product catalog", () => {
     const onNavigate = vi.fn();
-    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin"><WorkspaceModuleTabs page="ozon" onNavigate={onNavigate} /></FeaturesProvider>);
+    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin" membershipActive={true}><WorkspaceModuleTabs page="ozon" onNavigate={onNavigate} /></FeaturesProvider>);
 
     const tabs = screen.getByRole("tablist", { name: "上架页面" });
     const listingTabs = within(tabs).getAllByRole("tab");
@@ -96,13 +96,24 @@ describe("WorkspaceModuleTabs", () => {
   });
 
   it("does not render tabs for a single-page module", () => {
-    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin"><WorkspaceModuleTabs page="dashboard" onNavigate={vi.fn()} /></FeaturesProvider>);
+    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin" membershipActive={true}><WorkspaceModuleTabs page="dashboard" onNavigate={vi.fn()} /></FeaturesProvider>);
 
     expect(screen.queryByRole("tablist")).toBeNull();
   });
 });
 
 describe("App workspace navigation", () => {
+  it("opens membership subscription from its own primary module", async () => {
+    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin" membershipActive={true}><App /></FeaturesProvider>);
+
+    await screen.findByText(/Dashboard/);
+    fireEvent.click(screen.getByRole("button", { name: "\u4f1a\u5458\u8ba2\u9605" }));
+
+    expect(await screen.findByText("License")).toBeTruthy();
+    expect(screen.queryByText(/Dashboard/)).toBeNull();
+  });
+
+
   it("does not start a second periodic probe while the first is pending", async () => {
     vi.useFakeTimers();
     let resolve!: (status: { connected: boolean; compatible: boolean; state: "connected" }) => void;
@@ -111,7 +122,7 @@ describe("App workspace navigation", () => {
     });
     vi.mocked(checkLocalAssistant).mockImplementation(() => pending);
 
-    render(<App />);
+    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin" membershipActive={true}><App /></FeaturesProvider>);
     await Promise.resolve();
     vi.advanceTimersByTime(2_000);
     await Promise.resolve();
@@ -130,7 +141,7 @@ describe("App workspace navigation", () => {
       .mockResolvedValueOnce(disconnected)
       .mockResolvedValueOnce(connected);
 
-    render(<App />);
+    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin" membershipActive={true}><App /></FeaturesProvider>);
     await vi.advanceTimersByTimeAsync(16_000);
     expect(screen.getByText(/连接超时/)).toBeTruthy();
 
@@ -146,7 +157,7 @@ describe("App workspace navigation", () => {
       providerSecrets: { imageApiKeyStored: false, textApiKeyStored: false },
     } as never);
 
-    render(<App />);
+    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin" membershipActive={true}><App /></FeaturesProvider>);
 
     expect(await screen.findByText(/已加载店铺/)).toBeTruthy();
     vi.mocked(checkLocalAssistantWithGracePeriod).mockResolvedValue({ connected: false, state: "disconnected", error: "本地助手连接超时" });
@@ -161,7 +172,7 @@ describe("App workspace navigation", () => {
     vi.mocked(getCloudToken).mockReturnValue('token-a');
     vi.mocked(cloudAccountId).mockReturnValue('account-a');
 
-    render(<App />);
+    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin" membershipActive={true}><App /></FeaturesProvider>);
 
     await waitFor(() => expect(api.runAutoListingPlanNow).toHaveBeenCalledWith({
       accountId: 'account-a',
@@ -171,8 +182,8 @@ describe("App workspace navigation", () => {
     }));
   });
 
-  it("shows five primary modules and opens the active module pages as tabs", async () => {
-    render(<App />);
+  it("shows six primary modules and opens the active module pages as tabs", async () => {
+    render(<FeaturesProvider features={["*"]} userId="test-user" role="admin" membershipActive={true}><App /></FeaturesProvider>);
 
     const primaryNavigation = await screen.findByRole("navigation", { name: "主模块" });
     expect(within(primaryNavigation).getAllByRole("button").map((button) => button.textContent?.trim())).toEqual([
@@ -181,6 +192,7 @@ describe("App workspace navigation", () => {
       "上架",
       "订单",
       "任务/设置",
+      "\u4f1a\u5458\u8ba2\u9605",
     ]);
 
     fireEvent.click(within(primaryNavigation).getByRole("button", { name: "素材" }));

@@ -1,4 +1,4 @@
-export type PageKey =
+﻿export type PageKey =
   | 'dashboard'
   | 'materialPortrait'
   | 'materialAiImage'
@@ -18,7 +18,7 @@ export type PageKey =
   | 'adminFeatures'
   | 'adminLogs';
 
-export type WorkspaceModuleKey = 'home' | 'assets' | 'listing' | 'orders' | 'tasks';
+export type WorkspaceModuleKey = 'home' | 'assets' | 'listing' | 'orders' | 'tasks' | 'membership';
 
 export type WorkspacePage = {
   key: PageKey;
@@ -70,15 +70,20 @@ export const workspaceModules: readonly WorkspaceModule[] = [
     label: '任务/设置',
     pages: [
       { key: 'jobs', label: '任务记录' },
-      { key: 'license', label: '会员订阅' },
       // 管理页面仅 admin 可见，通过 featurePermissions 过滤
       { key: 'adminUsers', label: '用户管理' },
       { key: 'adminFeatures', label: '功能开关' },
       { key: 'adminLogs', label: '操作日志' },
     ],
   },
+  {
+    key: 'membership',
+    label: '\u4f1a\u5458\u8ba2\u9605',
+    pages: [{ key: 'license', label: '\u4f1a\u5458\u8ba2\u9605' }],
+  },
 ];
 
 export function moduleForPage(page: PageKey): WorkspaceModule {
   return workspaceModules.find((module) => module.pages.some((item) => item.key === page))!;
 }
+

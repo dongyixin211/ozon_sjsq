@@ -45,7 +45,8 @@ describe('workspaceModules', () => {
       },
       { key: 'listing', pages: ['ozon', 'autoListingPlans'] },
       { key: 'orders', pages: ['orders'] },
-      { key: 'tasks', pages: ['jobs', 'license', 'adminUsers', 'adminFeatures', 'adminLogs'] },
+      { key: 'tasks', pages: ['jobs', 'adminUsers', 'adminFeatures', 'adminLogs'] },
+      { key: 'membership', pages: ['license'] },
     ]);
   });
 

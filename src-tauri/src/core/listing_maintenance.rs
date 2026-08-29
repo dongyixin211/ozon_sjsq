@@ -1150,7 +1150,7 @@ mod tests {
                 action_title: None,
                 action_price: "800".into(),
                 action_stock: 1,
-            unit_cost: None,
+                unit_cost: None,
             },
             ListingMaintenanceActionConfig {
                 category_id: 2,
@@ -1159,7 +1159,7 @@ mod tests {
                 action_title: None,
                 action_price: "801".into(),
                 action_stock: 1,
-            unit_cost: None,
+                unit_cost: None,
             },
             ListingMaintenanceActionConfig {
                 category_id: 3,
@@ -1168,7 +1168,7 @@ mod tests {
                 action_title: None,
                 action_price: "800".into(),
                 action_stock: 1,
-            unit_cost: None,
+                unit_cost: None,
             },
         ];
 
@@ -1213,13 +1213,12 @@ mod tests {
     }
 }
 
-
-    #[test]
-    fn activity_logs_do_not_contain_question_mark_placeholders() {
-        let source = include_str!("listing_maintenance.rs");
-        let placeholder = ['?', '?'].iter().collect::<String>();
-        assert!(!source.contains(&placeholder));
-    }
+#[test]
+fn activity_logs_do_not_contain_question_mark_placeholders() {
+    let source = include_str!("listing_maintenance.rs");
+    let placeholder = ['?', '?'].iter().collect::<String>();
+    assert!(!source.contains(&placeholder));
+}
 
 #[cfg(test)]
 mod schedule_contract_tests {

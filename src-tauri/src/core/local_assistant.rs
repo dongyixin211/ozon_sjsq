@@ -533,6 +533,16 @@ fn handle_command(app: tauri::AppHandle, input: AssistantCommandRequest) -> Resu
                 optional_arg(&args, "productIds")?.unwrap_or_default(),
             ),
         )),
+        "list_color_sample_products" => to_value(tauri::async_runtime::block_on(
+            commands::list_color_sample_products(state, arg(&args, "shopId")?),
+        )),
+        "update_color_sample_product" => to_value(tauri::async_runtime::block_on(
+            commands::update_color_sample_product(
+                state,
+                arg(&args, "shopId")?,
+                arg(&args, "productId")?,
+            ),
+        )),
         "get_product_attributes" => to_value(tauri::async_runtime::block_on(
             commands::get_product_attributes(
                 state,
@@ -699,6 +709,13 @@ fn handle_command(app: tauri::AppHandle, input: AssistantCommandRequest) -> Resu
             arg(&args, "shopId")?,
             arg(&args, "cookie")?,
         )),
+        "sync_ozon_browser_cookie" => to_value(commands::sync_ozon_browser_cookie(
+            state,
+            arg(&args, "cookie")?,
+        )),
+        "list_ozon_cookie_subjects" => to_value(tauri::async_runtime::block_on(
+            commands::list_ozon_cookie_subjects(state, optional_arg(&args, "validate")?),
+        )),
         "list_order_postings" => to_value(tauri::async_runtime::block_on(
             commands::list_order_postings(state, arg(&args, "request")?),
         )),
@@ -837,6 +854,7 @@ fn allowed_origin(request: &str) -> Option<String> {
     if origin == "https://api.dyxtoolai.cn"
         || origin.starts_with("http://localhost:")
         || origin.starts_with("http://127.0.0.1:")
+        || origin.starts_with("chrome-extension://")
     {
         Some(origin)
     } else {

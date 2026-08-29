@@ -189,7 +189,7 @@ export function DashboardPage({ shops, jobs, settings }: Props) {
       count: rows.length,
       sales: rows.reduce((sum, row) => sum + (row.salesAmount ?? 0), 0),
       awaitingPackagingCount: rows.filter((row) => row.status === "awaiting_packaging").length,
-      currency: rows.find((row) => row.currencyCode)?.currencyCode ?? "RUB",
+      currency: "CNY",
       listedCount,
       reservedCount,
       pendingCount,
@@ -206,7 +206,7 @@ export function DashboardPage({ shops, jobs, settings }: Props) {
   const totalAwaitingPackagingCount = orderSummaryRows.reduce((sum, row) => sum + row.awaitingPackagingCount, 0);
   const totalSales = orderSummaryRows.reduce((sum, row) => sum + row.sales, 0);
   const totalListedCount = orderSummaryRows.reduce((sum, row) => sum + row.listedCount, 0);
-  const currency = orderSummaryRows.find((row) => row.currency)?.currency ?? "RUB";
+  const currency = "CNY";
   const topShop = [...orderSummaryRows].sort((left, right) => right.sales - left.sales)[0];
   const quotaRows = orderSummaryRows.filter((row) => quotaFilterMatches(row, quotaFilter));
   const storePageCount = Math.max(1, Math.ceil(quotaRows.length / DASHBOARD_STORE_PAGE_SIZE));
@@ -409,8 +409,8 @@ function dateInputValue(daysAgo: number) {
   return `${year}-${month}-${day}`;
 }
 
-function formatMoney(value: number, currency = "RUB") {
-  return `${value.toFixed(2).replace(/\.00$/, "")} ${currency}`;
+function formatMoney(value: number, _currency = "CNY") {
+  return `${value.toFixed(2).replace(/\.00$/, "")} CNY`;
 }
 
 function formatTime(value: string) {

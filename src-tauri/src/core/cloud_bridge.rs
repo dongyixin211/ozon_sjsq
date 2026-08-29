@@ -603,8 +603,35 @@ fn is_cacheable_read(input: &CloudBridgeRequest) -> bool {
         && !input.path.starts_with("/health")
         && !input.path.starts_with("/me")
         && !input.path.starts_with("/admin")
+        && !input.path.starts_with("/payments/")
 }
 
 fn default_method() -> String {
     "GET".to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_cacheable_read, CloudBridgeRequest};
+
+    fn read_request(path: &str) -> CloudBridgeRequest {
+        CloudBridgeRequest {
+            base_url: "https://api.example.test".to_string(),
+            path: path.to_string(),
+            method: "GET".to_string(),
+            body: None,
+            auth_token: Some("token".to_string()),
+            account_id: "user-1".to_string(),
+        }
+    }
+
+    #[test]
+    fn payment_reads_are_not_cached() {
+        assert!(!is_cacheable_read(&read_request(
+            "/payments/alipay/history"
+        )));
+        assert!(!is_cacheable_read(&read_request(
+            "/payments/payment-id/status"
+        )));
+    }
 }

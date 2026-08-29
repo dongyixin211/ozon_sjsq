@@ -186,7 +186,7 @@ async fn materials_inner(
                 return Ok(());
             }
             if let Some(client) = &text_client {
-                let title_sku = image_file_stem(image_path);
+                let title_sku = title_sku_for_item(sku, image_path);
                 let title_prompt = render_prompt(
                     &request.title_prompt_template,
                     &title_sku,
@@ -1449,6 +1449,12 @@ fn write_title_excel(content_root: Option<&str>, rows: &[ContentRow]) -> Result<
     Ok(output)
 }
 
+fn title_sku_for_item(sku: &str, image_path: &Path) -> String {
+    if !sku.trim().is_empty() {
+        return sku.trim().to_string();
+    }
+    image_file_stem(image_path)
+}
 fn image_file_stem(path: &Path) -> String {
     path.file_stem()
         .and_then(|value| value.to_str())
@@ -1531,6 +1537,13 @@ mod tests {
         assert_eq!(items[1].0, "SKU-B");
         let _ = std::fs::remove_dir_all(root);
     }
+    #[test]
+    fn title_generation_uses_sku_folder_name_not_image_stem() {
+        let image_path = std::path::Path::new("ZB5g1mYDfw/ZB5g1mYDfw_09.gif");
+
+        assert_eq!(title_sku_for_item("ZB5g1mYDfw", image_path), "ZB5g1mYDfw");
+    }
+
     #[test]
     fn watermarked_upload_copy_reads_image_bytes_without_extension() {
         let root =

@@ -43,7 +43,6 @@ export function AuthGate({ settings, children }: Props) {
   const [features, setFeatures] = useState<string[]>([]);
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [licenseKey, setLicenseKey] = useState("");
   const [redeemKey, setRedeemKey] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
@@ -81,7 +80,7 @@ export function AuthGate({ settings, children }: Props) {
       silentAuthFailureCountRef.current = 0;
       setFeatures(result.features ?? []);
       setCurrentUser(result.user);
-      setGateState(canEnterWorkspace(result.user) ? "active" : "expired");
+      setGateState("active");
       setMessage("");
     } catch (error) {
       if (isAuthFailure(error)) {
@@ -190,11 +189,11 @@ export function AuthGate({ settings, children }: Props) {
       };
       const result = mode === "login"
         ? await client.login(payload)
-        : await client.register({ ...payload, licenseKey: licenseKey.trim() || undefined });
+        : await client.register(payload);
       setCurrentUser(result.user);
-      setGateState(canEnterWorkspace(result.user) ? "active" : "expired");
+      setGateState("active");
       setCloudToken(result.token);
-      setMessage(hasActiveMembership(result.user) ? "登录成功。" : "登录成功，请兑换授权密钥后继续使用。");
+      setMessage(hasActiveMembership(result.user) ? "?????" : "???????????????");
     } catch (error) {
       setMessage(readableError(error));
     } finally {
@@ -223,8 +222,8 @@ export function AuthGate({ settings, children }: Props) {
 
   if (state === "active") {
     return (
-      <FeaturesProvider features={features} userId={user?.id ?? null} role={user?.role ?? null}>
-        <CloudSyncGate settings={settings} userId={user?.id ?? ""}>{children}</CloudSyncGate>
+      <FeaturesProvider features={features} userId={user?.id ?? null} role={user?.role ?? null} membershipActive={hasActiveMembership(user) || user?.role === "admin"}>
+        {hasActiveMembership(user) || user?.role === "admin" ? <CloudSyncGate settings={settings} userId={user?.id ?? ""}>{children}</CloudSyncGate> : children}
       </FeaturesProvider>
     );
   }
@@ -260,12 +259,7 @@ export function AuthGate({ settings, children }: Props) {
                 <label>密码</label>
                 <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
               </div>
-              {mode === "register" ? (
-                <div className="field full">
-                  <label>授权密钥</label>
-                  <input value={licenseKey} onChange={(event) => setLicenseKey(event.target.value)} placeholder="OSJ-..." />
-                </div>
-              ) : null}
+              
             </div>
             <button className="primary-button auth-submit" disabled={loading} onClick={submitAuth}>
               <LogIn size={16} /> {mode === "login" ? "登录软件" : "注册并登录"}
@@ -394,7 +388,7 @@ function hasActiveMembership(user: CloudUser | null) {
 }
 
 function canEnterWorkspace(user: CloudUser | null) {
-  return hasActiveMembership(user) || user?.role === "admin" || user?.role === "beta";
+  return Boolean(user);
 }
 
 function readableError(error: unknown) {

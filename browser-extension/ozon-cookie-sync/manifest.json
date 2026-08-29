@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Ozon SJSQ Cookie Sync",
+  "version": "0.1.1",
+  "description": "Sync Ozon cookies from the current Chrome profile to the local Ozon SJSQ assistant.",
+  "permissions": ["cookies", "activeTab", "scripting"],
+  "host_permissions": [
+    "https://ozon.ru/*",
+    "https://seller.ozon.ru/*",
+    "https://*.ozon.ru/*",
+    "http://127.0.0.1:17641/*"
+  ],
+  "action": {
+    "default_title": "Sync Ozon Cookie",
+    "default_popup": "popup.html"
+  }
+}

@@ -444,6 +444,29 @@ pub async fn get_product_info_by_product_ids(
 }
 
 #[tauri::command]
+pub async fn list_color_sample_products(
+    state: State<'_, AppState>,
+    shop_id: String,
+) -> Result<Value, String> {
+    ozon_client(&state, &shop_id)?
+        .list_color_sample_products()
+        .await
+        .map_err(to_string)
+}
+
+#[tauri::command]
+pub async fn update_color_sample_product(
+    state: State<'_, AppState>,
+    shop_id: String,
+    product_id: i64,
+) -> Result<Value, String> {
+    ozon_client(&state, &shop_id)?
+        .update_color_sample_product(product_id)
+        .await
+        .map_err(to_string)
+}
+
+#[tauri::command]
 pub async fn get_product_attributes(
     state: State<'_, AppState>,
     shop_id: String,
@@ -1410,6 +1433,21 @@ pub fn start_order_documents(
             request.ozon_seller_cookie_path = Some(cookie);
         }
     }
+    if request
+        .ozon_seller_har_path
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .is_empty()
+        && request
+            .ozon_seller_cookie_path
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .is_empty()
+    {
+        return Err("当前店铺没有已同步的 Ozon Cookie。请先到“上架”页面，在对应浏览器中点击扩展同步 Cookie 后再下载订单。".to_string());
+    }
     order_docs::validate_request(&request).map_err(to_string)?;
     {
         let assignments = request
@@ -1465,6 +1503,266 @@ pub fn save_shop_seller_cookie(
         .map_err(|_| "数据库状态锁定失败".to_string())?;
     db.save_shop_seller_cookie(&shop_id, &normalized)
         .map_err(to_string)
+}
+
+#[tauri::command]
+pub fn sync_ozon_browser_cookie(
+    state: State<'_, AppState>,
+    cookie: String,
+) -> Result<Value, String> {
+    let normalized = crate::core::ozon_seller_web::normalize_cookie_input(&cookie)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "浏览器没有返回有效的 Ozon Cookie".to_string())?;
+    let subject_id = crate::core::ozon_seller_web::cookie_subject_id(&normalized).ok_or_else(|| {
+        "Cookie 中没有有效的 __Secure-user-id 或 __Secure-product-user-id，请确认当前浏览器已登录 Ozon"
+            .to_string()
+    })?;
+    let company_id = crate::core::ozon_seller_web::cookie_value(&normalized, "sc_company_id")
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "Cookie 中缺少 sc_company_id，请先在 Ozon 后台切换到目标店铺".to_string())?;
+
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| "数据库状态锁定失败".to_string())?;
+    let current_shop = db
+        .list_shops()
+        .map_err(to_string)?
+        .into_iter()
+        .find(|shop| shop.client_id.trim() == company_id)
+        .ok_or_else(|| {
+            format!("本地没有 Client-Id 为 {company_id} 的店铺，请先在店铺设置中添加")
+        })?;
+    db.save_shop_seller_cookie(&current_shop.id, &normalized)
+        .map_err(to_string)?;
+    for (bound_subject_id, shop_id, _) in db.list_ozon_subject_bindings().map_err(to_string)? {
+        if !bound_subject_id.trim().is_empty() && bound_subject_id.trim() != "0" {
+            continue;
+        }
+        let stored_cookie = if shop_id == current_shop.id {
+            Some(normalized.clone())
+        } else {
+            db.shop_seller_cookie(&shop_id)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        };
+        if let Some(resolved_subject_id) = stored_cookie
+            .as_deref()
+            .and_then(crate::core::ozon_seller_web::cookie_subject_id)
+        {
+            db.bind_shop_to_ozon_subject(&resolved_subject_id, &shop_id)
+                .map_err(to_string)?;
+        }
+    }
+    db.bind_shop_to_ozon_subject(&subject_id, &current_shop.id)
+        .map_err(to_string)?;
+
+    let subject_shops = db.list_ozon_subject_shops(&subject_id).map_err(to_string)?;
+    let mut updated_shops = Vec::with_capacity(subject_shops.len());
+    for shop in subject_shops {
+        let shop_cookie = crate::core::ozon_seller_web::with_cookie_value(
+            &normalized,
+            "sc_company_id",
+            shop.client_id.trim(),
+        );
+        db.save_shop_seller_cookie(&shop.id, &shop_cookie)
+            .map_err(to_string)?;
+        updated_shops.push(json!({
+            "id": shop.id,
+            "name": shop.name,
+            "companyId": shop.client_id,
+        }));
+    }
+
+    Ok(json!({
+        "subjectId": subject_id,
+        "currentShop": {
+            "id": current_shop.id,
+            "name": current_shop.name,
+            "companyId": current_shop.client_id,
+        },
+        "updatedShops": updated_shops,
+    }))
+}
+
+#[tauri::command]
+pub async fn list_ozon_cookie_subjects(
+    state: State<'_, AppState>,
+    validate: Option<bool>,
+) -> Result<Value, String> {
+    let should_validate = validate.unwrap_or(false);
+    let (shops, bindings, cookies) = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|_| "数据库状态锁定失败".to_string())?;
+        let shops = db.list_shops().map_err(to_string)?;
+        let mut bindings = db.list_ozon_subject_bindings().map_err(to_string)?;
+        let cookies = shops
+            .iter()
+            .filter_map(|shop| {
+                db.shop_seller_cookie(&shop.id)
+                    .ok()
+                    .filter(|cookie| !cookie.trim().is_empty())
+                    .map(|cookie| (shop.id.clone(), cookie))
+            })
+            .collect::<HashMap<_, _>>();
+        for (subject_id, shop_id, _) in &bindings {
+            if !subject_id.trim().is_empty() && subject_id.trim() != "0" {
+                continue;
+            }
+            if let Some(resolved_subject_id) = cookies
+                .get(shop_id)
+                .and_then(|cookie| crate::core::ozon_seller_web::cookie_subject_id(cookie))
+            {
+                db.bind_shop_to_ozon_subject(&resolved_subject_id, shop_id)
+                    .map_err(to_string)?;
+            }
+        }
+        bindings = db.list_ozon_subject_bindings().map_err(to_string)?;
+        (shops, bindings, cookies)
+    };
+    let shop_by_id = shops
+        .iter()
+        .map(|shop| (shop.id.as_str(), shop))
+        .collect::<HashMap<_, _>>();
+    let mut grouped = HashMap::<String, (String, Vec<Value>, Option<(String, String)>)>::new();
+    let mut bound_shop_ids = HashSet::new();
+
+    for (subject_id, shop_id, updated_at) in bindings {
+        let subject_id = if subject_id.trim().is_empty() || subject_id.trim() == "0" {
+            String::new()
+        } else {
+            subject_id
+        };
+        let Some(shop) = shop_by_id.get(shop_id.as_str()) else {
+            continue;
+        };
+        bound_shop_ids.insert(shop_id);
+        let entry = grouped
+            .entry(subject_id)
+            .or_insert_with(|| (updated_at.clone(), Vec::new(), None));
+        if updated_at > entry.0 {
+            entry.0 = updated_at;
+        }
+        if entry.2.is_none() {
+            if let Some(cookie) = cookies.get(&shop.id) {
+                entry.2 = Some((shop.client_id.clone(), cookie.clone()));
+            }
+        }
+        entry.1.push(json!({
+            "id": shop.id,
+            "name": shop.name,
+            "companyId": shop.client_id,
+            "cookieStored": shop.ozon_seller_cookie_stored,
+        }));
+    }
+
+    let mut subjects = Vec::with_capacity(grouped.len() + shops.len());
+    let mut validation_statuses = HashMap::<String, &str>::new();
+    for (subject_id, (last_synced_at, subject_shops, validation_input)) in grouped {
+        let validation_key = if subject_id.is_empty() {
+            subject_shops
+                .first()
+                .and_then(|shop| shop.get("id"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        } else {
+            subject_id.clone()
+        };
+        let cookie_status = if !should_validate {
+            if validation_input.is_some() {
+                "stored"
+            } else {
+                "missing"
+            }
+        } else if let Some(status) = validation_statuses.get(&validation_key) {
+            *status
+        } else {
+            let status = match validation_input {
+                Some((company_id, cookie)) => {
+                    match crate::core::ozon_seller_web::validate_cookie(&company_id, &cookie).await
+                    {
+                        crate::core::ozon_seller_web::CookieValidationStatus::Valid => "valid",
+                        crate::core::ozon_seller_web::CookieValidationStatus::Invalid => "invalid",
+                        crate::core::ozon_seller_web::CookieValidationStatus::Unknown => "stored",
+                    }
+                }
+                None => "missing",
+            };
+            validation_statuses.insert(validation_key, status);
+            status
+        };
+        subjects.push(json!({
+            "subjectId": subject_id,
+            "lastSyncedAt": last_synced_at,
+            "cookieStatus": cookie_status,
+            "shops": subject_shops,
+        }));
+    }
+
+    for shop in shops
+        .into_iter()
+        .filter(|shop| !bound_shop_ids.contains(&shop.id))
+    {
+        let cookie = cookies.get(&shop.id);
+        let subject_id = cookie
+            .and_then(|value| crate::core::ozon_seller_web::cookie_subject_id(value))
+            .unwrap_or_default();
+        let validation_key = if subject_id.is_empty() {
+            shop.id.clone()
+        } else {
+            subject_id.clone()
+        };
+        let cookie_status = if !should_validate {
+            if cookie.is_some() {
+                "stored"
+            } else {
+                "missing"
+            }
+        } else if let Some(status) = validation_statuses.get(&validation_key) {
+            *status
+        } else {
+            let status = match cookie {
+                Some(cookie) => {
+                    match crate::core::ozon_seller_web::validate_cookie(&shop.client_id, cookie)
+                        .await
+                    {
+                        crate::core::ozon_seller_web::CookieValidationStatus::Valid => "valid",
+                        crate::core::ozon_seller_web::CookieValidationStatus::Invalid => "invalid",
+                        crate::core::ozon_seller_web::CookieValidationStatus::Unknown => "stored",
+                    }
+                }
+                None => "missing",
+            };
+            validation_statuses.insert(validation_key, status);
+            status
+        };
+        subjects.push(json!({
+            "subjectId": subject_id,
+            "cookieStatus": cookie_status,
+            "shops": [{
+                "id": shop.id,
+                "name": shop.name,
+                "companyId": shop.client_id,
+                "cookieStored": shop.ozon_seller_cookie_stored,
+            }],
+        }));
+    }
+    subjects.sort_by(|left, right| {
+        left.get("subjectId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .cmp(
+                right
+                    .get("subjectId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            )
+    });
+    Ok(Value::Array(subjects))
 }
 
 #[tauri::command]
@@ -2160,34 +2458,28 @@ pub fn open_path(path: String) -> Result<(), String> {
     Ok(())
 }
 
+fn open_url_command(url: &str) -> (&'static str, Vec<String>) {
+    #[cfg(target_os = "macos")]
+    return ("open", vec![url.to_string()]);
+    #[cfg(target_os = "windows")]
+    return ("explorer.exe", vec![url.to_string()]);
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    return ("xdg-open", vec![url.to_string()]);
+}
+
 #[tauri::command]
 pub fn open_url(url: String) -> Result<(), String> {
     let url = url.trim();
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("只支持打开 http/https 链接".into());
     }
-    #[cfg(target_os = "macos")]
-    let mut command = {
-        let mut command = std::process::Command::new("open");
-        command.arg(url);
-        command
-    };
-    #[cfg(target_os = "windows")]
-    let mut command = {
-        let mut command = std::process::Command::new("cmd");
-        command.args(["/C", "start", "", url]);
-        command
-    };
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    let mut command = {
-        let mut command = std::process::Command::new("xdg-open");
-        command.arg(url);
-        command
-    };
-    command.spawn().map_err(to_string)?;
+    let (program, args) = open_url_command(url);
+    std::process::Command::new(program)
+        .args(args)
+        .spawn()
+        .map_err(to_string)?;
     Ok(())
 }
-
 #[tauri::command]
 pub fn pick_directory() -> Result<String, String> {
     rfd::FileDialog::new()
@@ -2933,6 +3225,16 @@ mod tests {
                 "2026-07-11T15:59:59.999+00:00".to_string(),
             )]
         );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn open_url_command_passes_query_string_without_shell_interpretation() {
+        let url = "https://openapi.alipay.com/gateway.do?app_id=2021003154679159&method=alipay.trade.page.pay&sign_type=RSA2";
+        let (program, args) = open_url_command(url);
+
+        assert_eq!(program, "explorer.exe");
+        assert_eq!(args, vec![url.to_string()]);
     }
 
     fn product_row_for_price(offer_id: &str, currency_code: Option<&str>) -> OzonProductRow {

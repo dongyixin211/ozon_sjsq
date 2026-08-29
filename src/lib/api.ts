@@ -130,6 +130,18 @@ interface CallOptions {
   fallbackWhenUnavailable?: boolean;
 }
 
+export interface OzonCookieSubjectStatus {
+  subjectId: string;
+  lastSyncedAt?: string;
+  cookieStatus: "valid" | "invalid" | "stored" | "missing";
+  shops: Array<{
+    id: string;
+    name: string;
+    companyId: string;
+    cookieStored: boolean;
+  }>;
+}
+
 export interface RunAutoListingPlanNowRequest {
   accountId: string;
   cloudApiBaseUrl: string;
@@ -425,6 +437,16 @@ export const api = {
         })),
       },
     })),
+  listColorSampleProducts: (shopId: string) =>
+    call<{ items: Array<{ productId: number; offerId: string; name: string; imageUrl?: string }> }>(
+      "list_color_sample_products",
+      { shopId },
+    ),
+  updateColorSampleProduct: (shopId: string, productId: number) =>
+    call<{ productId: number; imageUrl: string }>(
+      "update_color_sample_product",
+      { shopId, productId },
+    ),
   getProductAttributes: (shopId: string, offerIds: string[]) =>
     call<unknown>("get_product_attributes", { shopId, offerIds }, () => ({ result: [] })),
   getProductDescription: (shopId: string, offerId: string) =>
@@ -742,6 +764,10 @@ export const api = {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     })),
+  listOzonCookieSubjects: () =>
+    call<OzonCookieSubjectStatus[]>("list_ozon_cookie_subjects", { validate: false }, () => []),
+  checkOzonCookieSubjects: () =>
+    call<OzonCookieSubjectStatus[]>("list_ozon_cookie_subjects", { validate: true }, () => []),
   startMaterialsJob: (request: MaterialsRequest) =>
     call<JobSummary>("start_materials_job", { request }, () => ({
       id: crypto.randomUUID(),

@@ -35,7 +35,7 @@ import { AuthGate } from "./features/auth/AuthGate";
 import { checkDesktopUpdate, installDesktopUpdate } from "./lib/updater";
 import { WorkspaceModuleTabs } from "./workspace/WorkspaceModuleTabs";
 import { moduleForPage, workspaceModules, type PageKey, type WorkspaceModuleKey } from "./workspace/navigation";
-import { filterModulesByFeatures, canAccessPage } from "./workspace/featurePermissions";
+import { filterModulesByFeatures, canAccessPage, isMembershipRequiredPage } from "./workspace/featurePermissions";
 import { useFeatures } from "./lib/featuresContext";
 
 import { AutoListingPlansPage } from './features/cloud/AutoListingPlansPage';
@@ -49,6 +49,7 @@ const workspaceModuleIcons: Record<WorkspaceModuleKey, typeof Home> = {
   listing: ShoppingBag,
   orders: FileText,
   tasks: ClipboardList,
+  membership: Home,
 };
 
 const WEB_WORKSPACE_URL = "https://api.dyxtoolai.cn/app/";
@@ -58,6 +59,10 @@ export function App() {
   if (isTauriRuntime()) {
     return <LocalAssistantShell />;
   }
+  return <AuthGate settings={defaultSettings}><WorkspaceApp /></AuthGate>;
+}
+
+function WorkspaceApp() {
 
   const [page, setPage] = useState<PageKey>("dashboard");
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
@@ -69,18 +74,18 @@ export function App() {
   const [pageHeaderExtra, setPageHeaderExtra] = useState<React.ReactNode>(null);
 
   // RBAC: 根据用户功能权限过滤菜单
-  const { features, role } = useFeatures();
+  const { features, role, membershipActive } = useFeatures();
   const visibleModules = useMemo(
-    () => filterModulesByFeatures(workspaceModules, features, role),
-    [features, role],
+    () => filterModulesByFeatures(workspaceModules, features, role, membershipActive),
+    [features, role, membershipActive],
   );
 
   // 权限守卫: 如果当前页面不可访问，自动跳转到首页
   useEffect(() => {
-    if (!canAccessPage(features, page, role)) {
+    if (!canAccessPage(features, page, role, membershipActive)) {
       setPage("dashboard");
     }
-  }, [features, page, role]);
+  }, [features, page, role, membershipActive]);
   const assistantProbeFailures = useRef(0);
   const assistantConnectionError = useRef("");
   const lastHealthyAssistant = useRef<LocalAssistantStatus>(ASSISTANT_CHECKING_STATUS);
@@ -246,6 +251,10 @@ export function App() {
   }, [page]);
 
   const navigate = (nextPage: PageKey) => {
+    if (!membershipActive && role !== "admin" && isMembershipRequiredPage(nextPage)) {
+      setPage("license");
+      return;
+    }
     setPage(nextPage);
     if (nextPage === "ozon") {
       setOzonHomeRequest((value) => value + 1);
@@ -273,6 +282,7 @@ export function App() {
                   className={active ? "nav-item nav-parent active" : "nav-item nav-parent"}
                   key={module.key}
                   title={module.label}
+                  disabled={!membershipActive && role !== "admin" && module.key !== "membership"}
                   onClick={() => navigate(module.pages[0].key)}
                 >
                   <Icon size={18} />
@@ -285,6 +295,7 @@ export function App() {
       </aside>
 
       <main className="main">
+        {!membershipActive && role !== "admin" && isMembershipRequiredPage(page) ? <section className="panel membership-lock-notice"><strong>{"\u5f53\u524d\u529f\u80fd\u9700\u8981\u4f1a\u5458"}</strong><span>{"\u5f00\u901a\u4f1a\u5458\u540e\u5373\u53ef\u4f7f\u7528\u5168\u90e8\u4e91\u7aef\u529f\u80fd\u3002"}</span><button className="primary-button" onClick={() => navigate("license")}>{"\u53bb\u5f00\u901a\u4f1a\u5458"}</button></section> : null}
         <header className="topbar">
           <div>
             <span className="eyebrow">浏览器工作台</span>
@@ -382,7 +393,7 @@ export function App() {
     </div>
   );
 
-  return <AuthGate settings={settings}>{appContent}</AuthGate>;
+  return appContent;
 }
 
 function AssistantRequiredGate({

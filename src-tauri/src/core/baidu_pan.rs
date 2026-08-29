@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::fs;
+use tokio::time::{sleep, Duration};
 
 const PAN_API: &str = "https://pan.baidu.com/api";
 const PAN_HOME: &str = "https://pan.baidu.com/disk/home";
@@ -66,12 +67,28 @@ pub async fn download_images(
                 if dup_count > 1 {
                     eprintln!("发现多个同名素材，仅下载第一个：{}", remote_path);
                 }
-                match client.download_file(&remote_path, &local_path).await {
+                let mut download_result = client.download_file(&remote_path, &local_path).await;
+                if download_result.is_err() {
+                    eprintln!("\u{767e}\u{5ea6}\u{7f51}\u{76d8}\u{7d20}\u{6750}\u{9996}\u{6b21}\u{4e0b}\u{8f7d}\u{5931}\u{8d25}\u{ff1a}\u{6587}\u{4ef6} {}\u{ff0c}\u{8def}\u{5f84} {}\u{ff1b}1 \u{79d2}\u{540e}\u{91cd}\u{8bd5}", name, remote_path);
+                    sleep(Duration::from_secs(1)).await;
+                    download_result = client.download_file(&remote_path, &local_path).await;
+                }
+                match download_result {
                     Ok(()) => result.succeeded += 1,
-                    Err(_) => result.failed += 1,
+                    Err(error) => {
+                        result.failed += 1;
+                        eprintln!("\u{767e}\u{5ea6}\u{7f51}\u{76d8}\u{7d20}\u{6750}\u{4e0b}\u{8f7d}\u{5931}\u{8d25}\u{ff1a}\u{6587}\u{4ef6} {}\u{ff0c}\u{8def}\u{5f84} {}\u{ff1a}{:#}", name, remote_path, error);
+                    }
                 }
             }
-            Ok(None) | Err(_) => result.failed += 1,
+            Ok(None) => {
+                result.failed += 1;
+                eprintln!("\u{767e}\u{5ea6}\u{7f51}\u{76d8}\u{7d20}\u{6750}\u{672a}\u{627e}\u{5230}\u{ff1a}\u{6587}\u{4ef6} {}\u{ff0c}\u{641c}\u{7d22}\u{76ee}\u{5f55} {}", name, options.search_dir);
+            }
+            Err(error) => {
+                result.failed += 1;
+                eprintln!("\u{767e}\u{5ea6}\u{7f51}\u{76d8}\u{7d20}\u{6750}\u{641c}\u{7d22}\u{5931}\u{8d25}\u{ff1a}\u{6587}\u{4ef6} {}\u{ff0c}\u{641c}\u{7d22}\u{76ee}\u{5f55} {}\u{ff1a}{:#}", name, options.search_dir, error);
+            }
         }
     }
     Ok(result)

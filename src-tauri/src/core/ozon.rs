@@ -1120,6 +1120,92 @@ impl OzonSellerClient {
         .await
     }
 
+    pub async fn list_color_sample_products(&self) -> Result<Value> {
+        let products = self
+            .list_all_products_by_visibility("VISIBLE", false)
+            .await?;
+        let mut details_by_id = HashMap::new();
+        let product_ids = products
+            .iter()
+            .filter_map(|row| row.product_id)
+            .collect::<Vec<_>>();
+        for chunk in product_ids.chunks(100) {
+            let data = self.product_info_by_product_ids(chunk.to_vec()).await?;
+            for item in extract_items(&data) {
+                if let Some(product_id) = item
+                    .get("product_id")
+                    .or_else(|| item.get("id"))
+                    .and_then(value_as_i64)
+                {
+                    details_by_id.insert(product_id, item);
+                }
+            }
+        }
+
+        let mut attributes_by_offer = HashMap::new();
+        let offer_ids = products
+            .iter()
+            .map(|row| row.offer_id.clone())
+            .filter(|offer_id| !offer_id.trim().is_empty())
+            .collect::<Vec<_>>();
+        for chunk in offer_ids.chunks(100) {
+            let data = self.product_attributes(chunk.to_vec()).await?;
+            for item in extract_items(&data) {
+                let offer_id = item
+                    .get("offer_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                if !offer_id.is_empty() {
+                    attributes_by_offer.insert(offer_id, item);
+                }
+            }
+        }
+
+        let items = products
+            .into_iter()
+            .filter_map(|row| {
+                let product_id = row.product_id?;
+                let attributes = attributes_by_offer.get(&row.offer_id)?;
+                if !is_merged_color_sample_candidate(attributes) {
+                    return None;
+                }
+                let image_url = details_by_id.get(&product_id).and_then(product_image_url);
+                Some(json!({
+                    "productId": product_id,
+                    "offerId": row.offer_id,
+                    "name": row.name,
+                    "imageUrl": image_url,
+                }))
+            })
+            .collect::<Vec<_>>();
+        Ok(json!({ "items": items }))
+    }
+
+    pub async fn update_color_sample_product(&self, product_id: i64) -> Result<Value> {
+        let details = self.product_info_by_product_ids(vec![product_id]).await?;
+        let product = extract_items(&details)
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("未找到商品 {}", product_id))?;
+        let color_image = product_image_url(&product)
+            .ok_or_else(|| anyhow::anyhow!("商品 {} 没有可用首图", product_id))?;
+        let images = product_image_urls(&product);
+        let images360 = product_string_urls(&product, &["images360", "images_360"]);
+        let result = self
+            .request_json(
+                "/v1/product/pictures/import",
+                json!({
+                    "product_id": product_id,
+                    "images": images,
+                    "images360": images360,
+                    "color_image": color_image,
+                }),
+            )
+            .await?;
+        Ok(json!({ "productId": product_id, "imageUrl": color_image, "result": result }))
+    }
+
     pub async fn list_actions(&self) -> Result<Value> {
         self.get_json("/v1/actions").await
     }
@@ -1359,7 +1445,7 @@ fn order_posting_row(mut item: Value, posting_kind: &str) -> Option<OrderPosting
         category: None,
         product_cost: None,
         finance_fees: posting_finance_fees(&item),
-         finance_status: posting_finance_fees(&item).map(|_| "synced".to_string()),
+        finance_status: posting_finance_fees(&item).map(|_| "synced".to_string()),
         estimated_gross_profit: None,
         actual_profit: None,
         profit_rate: None,
@@ -1463,6 +1549,30 @@ fn product_image_url(product: &Value) -> Option<String> {
     None
 }
 
+fn product_image_urls(product: &Value) -> Vec<String> {
+    let mut images = product_string_urls(product, &["images", "pictures", "photos"]);
+    if let Some(primary) = product_image_url(product) {
+        images.retain(|image| image != &primary);
+        images.insert(0, primary);
+    }
+    images
+}
+
+fn product_string_urls(product: &Value, keys: &[&str]) -> Vec<String> {
+    keys.iter()
+        .find_map(|key| product.get(*key).and_then(Value::as_array))
+        .map(|items| {
+            items.iter().filter_map(|item| {
+                item.as_str()
+                    .or_else(|| item.get("url").and_then(Value::as_str))
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string)
+            }).collect()
+        })
+        .unwrap_or_default()
+}
+
 fn posting_warehouse_name(item: &Value) -> Option<String> {
     for path in [
         "/delivery_method/warehouse",
@@ -1534,8 +1644,23 @@ fn posting_sales_amount(item: &Value) -> Option<f64> {
 
 fn posting_finance_fees(item: &Value) -> Option<f64> {
     let financial = item.get("financial_data")?;
-    let keys = ["commission_amount", "sale_commission", "delivery_charge", "return_delivery_charge", "processing_charge", "fbo_delivery_seller_amount", "fbo_deliv_to_customer_amount", "fbo_direct_flow_trans_min_amount", "fbo_return_flow_amount", "fbo_seller_return_amount"];
-    let total = keys.iter().filter_map(|key| financial.get(*key).and_then(value_as_f64)).map(f64::abs).sum::<f64>();
+    let keys = [
+        "commission_amount",
+        "sale_commission",
+        "delivery_charge",
+        "return_delivery_charge",
+        "processing_charge",
+        "fbo_delivery_seller_amount",
+        "fbo_deliv_to_customer_amount",
+        "fbo_direct_flow_trans_min_amount",
+        "fbo_return_flow_amount",
+        "fbo_seller_return_amount",
+    ];
+    let total = keys
+        .iter()
+        .filter_map(|key| financial.get(*key).and_then(value_as_f64))
+        .map(f64::abs)
+        .sum::<f64>();
     (total > 0.0).then_some(total)
 }
 
@@ -1817,6 +1942,29 @@ fn is_merge_card_attribute(attribute: &Value) -> bool {
     ["merge", "combine", "объедин", "合并", "型号", "модель"]
         .iter()
         .any(|marker| names.contains(marker))
+}
+
+fn is_merged_color_sample_candidate(item: &Value) -> bool {
+    item.pointer("/model_info/count")
+        .and_then(value_as_i64)
+        .is_some_and(|count| count > 1)
+        && has_merge_card_value(item)
+}
+
+fn has_merge_card_value(item: &Value) -> bool {
+    item.get("attributes")
+        .and_then(Value::as_array)
+        .is_some_and(|attributes| {
+            attributes.iter().any(|attribute| {
+                is_merge_card_attribute(attribute)
+                    && attribute.get("values").and_then(Value::as_array).is_some_and(|values| {
+                        values.iter().any(|value| {
+                            value.get("value").and_then(Value::as_str).is_some_and(|text| !text.trim().is_empty())
+                                || value.get("dictionary_value_id").and_then(value_as_i64).is_some_and(|id| id > 0)
+                        })
+                    })
+            })
+        })
 }
 
 fn scalar_to_string(value: &Value) -> Option<String> {
@@ -2281,6 +2429,21 @@ mod tests {
         assert_eq!(updates[0]["id"], 9048);
         assert_eq!(updates[0]["values"][0]["value"], "AUTO-GROUP");
         assert!(updates[0].get("name").is_none());
+    }
+
+    #[test]
+    fn detects_only_actual_merged_products() {
+        let merged = json!({
+            "model_info": { "count": 3, "model_id": 6258831048_i64 },
+            "attributes": [{ "id": 9048, "values": [{ "value": "shared-model" }] }]
+        });
+        let standalone = json!({
+            "model_info": { "count": 1, "model_id": 5854376846_i64 },
+            "attributes": [{ "id": 8292, "values": [{ "value": "SKU-ONLY" }] }]
+        });
+
+        assert!(is_merged_color_sample_candidate(&merged));
+        assert!(!is_merged_color_sample_candidate(&standalone));
     }
 
     #[test]

@@ -141,6 +141,26 @@ async fn run_inner(
     db_path: PathBuf,
 ) -> Result<(String, usize, usize)> {
     validate_request(&request)?;
+    let seller_config = ozon_seller_web::config_from_paths(
+        request.ozon_company_id.clone().unwrap_or_default(),
+        request
+            .ozon_seller_har_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .as_deref(),
+        request.ozon_seller_cookie_path.as_deref(),
+    )?;
+    match ozon_seller_web::validate_cookie(&seller_config.company_id, &seller_config.cookie).await {
+        ozon_seller_web::CookieValidationStatus::Valid => {}
+        ozon_seller_web::CookieValidationStatus::Invalid => {
+            anyhow::bail!("当前店铺的 Ozon Cookie 已失效。请打开对应主体的 Ozon 后台重新登录，并到“上架”页面重新同步 Cookie 后再下载订单")
+        }
+        ozon_seller_web::CookieValidationStatus::Unknown => {
+            anyhow::bail!("暂时无法验证当前店铺的 Ozon Cookie。请确认网络和 Chrome 可用，或到“上架”页面重新同步 Cookie 后再试")
+        }
+    }
     let order_numbers = clean_order_numbers(&request.order_numbers);
     let output_root = PathBuf::from(request.output_root.trim());
     let shop_name = Database::open_at(db_path.clone())?
@@ -197,8 +217,12 @@ async fn run_inner(
                 success_count += 1;
             }
             Err(error) => {
+                let message = format!("{error:#}");
                 failed_count += 1;
-                jobs.log(job_id, "error", &format!("{order_ref} 失败：{error:#}"));
+                jobs.log(job_id, "error", &format!("{order_ref} 失败：{message}"));
+                if is_ozon_cookie_failure(&message) {
+                    anyhow::bail!("店铺“{shop_name}”的 Ozon Cookie 已失效或触发安全验证。请打开对应主体的 Ozon 后台重新登录，并到“上架”页面重新同步 Cookie 后再下载订单。原始错误：{message}");
+                }
             }
         }
     }
@@ -377,6 +401,12 @@ async fn download_shipping_label_pdf(url: &str) -> Result<Vec<u8>> {
         anyhow::bail!("物流贴单地址返回的内容不是有效 PDF");
     }
     Ok(bytes.to_vec())
+}
+
+fn is_ozon_cookie_failure(message: &str) -> bool {
+    message.contains("Ozon Cookie 已失效")
+        || message.contains("Ozon 后台触发安全验证")
+        || message.contains("重新登录 Ozon 后台")
 }
 
 fn seller_web_client(request: &OrderDocumentsRequest) -> Result<OzonSellerWebClient> {

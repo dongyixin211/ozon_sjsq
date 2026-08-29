@@ -6863,3 +6863,81 @@ tbody tr:hover td,
   .local-path-picker-toolbar { flex-wrap: wrap; }
   .local-path-picker-current { order: 3; flex-basis: 100%; }
 }
+
+.membership-page { max-width: 1080px; margin: 0 auto; }
+.membership-auth-panel, .membership-status-panel, .membership-plans-panel, .membership-tools-panel { overflow: hidden; }
+.membership-hero { padding: 8px 0 22px; }
+.membership-eyebrow { display: inline-flex; align-items: center; gap: 7px; color: #176b5a; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.membership-hero h2, .membership-status-panel h2, .membership-plans-panel h2 { margin: 10px 0 6px; letter-spacing: -.035em; }
+.membership-hero p { margin: 0; color: #64748b; }
+.membership-auth-form { max-width: 720px; }
+.membership-auth-actions { margin-top: 14px; }
+.membership-status-panel { background: linear-gradient(135deg, #f0fdf9 0%, #ffffff 62%); }
+.membership-status-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.membership-status-grid > div { padding: 15px 16px; border: 1px solid rgba(16, 185, 129, .15); border-radius: 14px; background: rgba(255,255,255,.78); }
+.membership-status-grid span { display: block; color: #64748b; font-size: 12px; margin-bottom: 7px; }
+.membership-status-grid strong { color: #0f172a; font-size: 15px; }
+.membership-section-header { align-items: flex-start; }
+.membership-secure-badge { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 999px; background: #ecfdf5; color: #047857; font-size: 12px; font-weight: 700; }
+.membership-plan-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.membership-plan-card { position: relative; display: flex; min-height: 350px; flex-direction: column; overflow: hidden; padding: 24px; border: 1px solid #e2e8f0; border-radius: 24px; background: #fff; box-shadow: 0 14px 34px rgba(15,23,42,.07); transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+.membership-plan-card::before { position: absolute; top: 0; right: 0; left: 0; height: 4px; background: #60a5fa; content: ""; }
+.membership-plan-card::after { position: absolute; top: -80px; right: -70px; width: 170px; height: 170px; border-radius: 50%; background: rgba(96,165,250,.12); content: ""; pointer-events: none; }
+.membership-plan-card:hover { transform: translateY(-5px); border-color: #93c5fd; box-shadow: 0 22px 48px rgba(15,23,42,.12); }
+.membership-plan-card.is-popular::before { background: linear-gradient(90deg, #14b8a6, #8b5cf6); }
+.membership-plan-card.is-popular::after { background: rgba(20,184,166,.14); }
+.membership-plan-card.is-value::before { background: #f59e0b; }
+.membership-plan-card.is-value::after { background: rgba(245,158,11,.14); }
+.membership-plan-card.is-featured { border-color: #5eead4; background: linear-gradient(155deg, #f0fdfa 0%, #fff 64%); box-shadow: 0 20px 46px rgba(20,184,166,.18); }
+.membership-plan-top { display: flex; min-height: 28px; align-items: center; justify-content: space-between; }
+.membership-plan-icon { position: relative; z-index: 1; display: inline-grid; width: 42px; height: 42px; place-items: center; border: 1px solid #bfdbfe; border-radius: 13px; background: #eff6ff; color: #2563eb; }
+.membership-plan-card.is-popular .membership-plan-icon { border-color: #99f6e4; background: #ecfdf5; color: #0f766e; }
+.membership-plan-card.is-value .membership-plan-icon { border-color: #fde68a; background: #fffbeb; color: #b45309; }
+.membership-plan-badge { padding: 6px 10px; border-radius: 999px; background: #0f766e; color: #fff; font-size: 11px; font-weight: 800; box-shadow: 0 5px 12px rgba(15,118,110,.2); }
+.membership-plan-card.is-value .membership-plan-badge { background: #b45309; box-shadow: 0 5px 12px rgba(180,83,9,.18); }
+.membership-plan-heading { display: flex; align-items: end; justify-content: space-between; gap: 10px; margin-top: 20px; }
+.membership-plan-card h3 { margin: 0 0 4px; color: #0f172a; font-size: 23px; letter-spacing: -.035em; }
+.membership-plan-subtitle { margin: 0; color: #64748b; font-size: 13px; }
+.membership-plan-days { padding: 5px 8px; border-radius: 8px; background: #f8fafc; color: #64748b; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.membership-plan-price { display: flex; align-items: baseline; margin: 22px 0 0; color: #0f172a; }
+.membership-plan-price span { margin-right: 4px; color: #0f8b6d; font-size: 17px; font-weight: 800; }
+.membership-plan-price strong { font-size: 48px; line-height: .9; letter-spacing: -.06em; }
+.membership-plan-price small { color: #0f8b6d; font-size: 19px; font-weight: 800; }
+.membership-plan-daily { margin: 8px 0 17px; color: #94a3b8; font-size: 12px; }
+.membership-plan-card ul { display: grid; gap: 9px; margin: 0 0 20px; padding: 0; list-style: none; color: #475569; font-size: 13px; }
+.membership-plan-card li { display: flex; align-items: center; gap: 7px; }
+.membership-plan-card li svg { color: #0f8b6d; }
+.membership-plan-card button { width: 100%; margin-top: auto; justify-content: center; }
+.membership-payment-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding: 12px 14px; border: 1px solid #fde68a; border-radius: 12px; background: #fffbeb; color: #92400e; font-size: 13px; }
+.membership-payment-status > div { display: inline-flex; align-items: center; gap: 8px; }
+.membership-payment-status.is-paid { border-color: #bbf7d0; background: #f0fdf4; color: #166534; }
+.membership-tools-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+.membership-tool-block + .membership-tool-block { padding-left: 26px; border-left: 1px solid #e2e8f0; }
+.membership-tool-heading { display: flex; gap: 10px; align-items: flex-start; }
+.membership-tool-heading > svg { margin-top: 2px; color: #0f8b6d; }
+.membership-tool-heading h3 { margin: 0 0 4px; }
+.membership-tool-heading p { margin: 0; font-size: 13px; }
+.membership-history-list { display: grid; gap: 8px; margin-top: 16px; }
+.membership-history-item { display: grid; grid-template-columns: 1fr auto auto; gap: 8px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+.membership-history-item strong { color: #0f172a; }
+.membership-history-item small { grid-column: 1 / -1; color: #94a3b8; font-size: 11px; }
+.payment-state { font-style: normal; font-size: 11px; color: #64748b; }
+.payment-state.paid { color: #15803d; }
+.membership-security-note { background: #f8fafc; }
+.membership-message { border-color: #c7eadf; background: #f0fdf9; color: #176b5a; }
+.membership-message.is-error { border-color: #fecaca; background: #fff1f2; color: #b42318; }
+@media (max-width: 760px) { .membership-plan-grid, .membership-status-grid, .membership-tools-panel { grid-template-columns: 1fr; } .membership-tool-block + .membership-tool-block { padding-left: 0; padding-top: 22px; border-top: 1px solid #e2e8f0; border-left: 0; } .membership-payment-status { align-items: stretch; flex-direction: column; } }
+
+.membership-lock-notice { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; border-color: #fed7aa; background: linear-gradient(135deg, #fff7ed, #fffbeb); color: #9a3412; }
+.membership-lock-notice span { color: #a16207; font-size: 13px; }
+.membership-lock-notice button { margin-left: auto; white-space: nowrap; }
+body[data-membership-locked="true"] .main > :not(.topbar):not(.membership-lock-notice) button, body[data-membership-locked="true"] .main > :not(.topbar):not(.membership-lock-notice) input, body[data-membership-locked="true"] .main > :not(.topbar):not(.membership-lock-notice) textarea, body[data-membership-locked="true"] .main > :not(.topbar):not(.membership-lock-notice) select { pointer-events: none; opacity: .58; }
+@media (max-width: 760px) { .membership-lock-notice { align-items: flex-start; flex-wrap: wrap; } .membership-lock-notice button { margin-left: 0; } }
+
+.membership-tool-title-row { display: flex; align-items: center; gap: 8px; }
+.membership-tool-title-row h3 { margin: 0; }
+.membership-tool-title-row .icon-button { display: inline-grid; width: 28px; height: 28px; padding: 0; place-items: center; border: 1px solid #dbe5ef; border-radius: 8px; background: #fff; color: #0f8b6d; cursor: pointer; }
+.membership-tool-title-row .icon-button:hover { border-color: #8bd5c2; background: #f0fdf9; }
+
+.nav-item:disabled{cursor:not-allowed;opacity:.5;pointer-events:none}
+

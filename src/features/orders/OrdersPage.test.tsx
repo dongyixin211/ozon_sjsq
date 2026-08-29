@@ -1,4 +1,4 @@
-﻿import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSettings, OrderPostingRow, Shop, StoredOrderQuery } from "@shared/types";
 import { api } from "../../lib/api";
@@ -125,7 +125,6 @@ describe("OrdersPage", () => {
     window.localStorage.setItem(draftKey, JSON.stringify({
       selectedShopIds: ["shop-a", "missing-shop"],
       manualShopId: "missing-shop",
-      cookieShopId: "shop-a",
       dateFrom: "2026-07-01",
       dateTo: "2026-07-09",
       syncStatus: "awaiting_packaging",
@@ -158,7 +157,6 @@ describe("OrdersPage", () => {
       const saved = JSON.parse(window.localStorage.getItem(draftKey) || "{}");
       expect(saved.selectedShopIds).toEqual(["shop-a"]);
       expect(saved.manualShopId).toBe("shop-a");
-      expect(saved.cookieShopId).toBe("shop-a");
       expect(saved.orderOutputRoot).toBe("E:\\last-output");
       expect(saved.baiduSearchDir).toBe("/orders");
       expect(saved.downloadMaterials).toBe(false);
@@ -220,6 +218,40 @@ describe("OrdersPage", () => {
     expect(await screen.findByText("delivered-order")).toBeTruthy();
   });
 
+  it("filters a stale all-status response before rendering a status tab", async () => {
+    const waitingOrder = order("waiting-order", "awaiting_packaging");
+    const deliveredOrder = order("delivered-order", "delivered");
+    vi.mocked(api.listSavedOrderPostings).mockResolvedValue([waitingOrder, deliveredOrder]);
+
+    render(<OrdersPage shops={[shop("shop-a", "\u4e3b\u5e97")]} settings={settings} onChanged={vi.fn()} onNavigate={vi.fn()} />);
+
+    expect(await screen.findByText("waiting-order")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /\u7b49\u5f85\u53d1\u8fd0/ }));
+
+    await waitFor(() => expect(screen.queryByText("waiting-order")).toBeNull());
+    expect(screen.queryByText("delivered-order")).toBeNull();
+  });
+
+  it("hides rows from the previous status while the new status is loading", async () => {
+    const waitingRequest = deferred<OrderPostingRow[]>();
+    const deliveredOrder = order("delivered-order", "delivered");
+    vi.mocked(api.listSavedOrderPostings).mockImplementation((query: StoredOrderQuery = {}) => {
+      if (query.status === "awaiting_packaging") return waitingRequest.promise;
+      return Promise.resolve([deliveredOrder]);
+    });
+
+    render(<OrdersPage shops={[shop("shop-a", "\u4e3b\u5e97")]} settings={settings} onChanged={vi.fn()} onNavigate={vi.fn()} />);
+
+    expect(await screen.findByText("delivered-order")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /\u7b49\u5f85\u5907\u8d27/ }));
+
+    expect(screen.queryByText("delivered-order")).toBeNull();
+    expect(screen.getByText("\u6b63\u5728\u52a0\u8f7d\u8ba2\u5355...")).toBeTruthy();
+
+    waitingRequest.resolve([]);
+    await waitFor(() => expect(screen.queryByText("\u6b63\u5728\u52a0\u8f7d\u8ba2\u5355...")).toBeNull());
+  });
+
   it("ignores an older saved-order response that resolves after the latest request", async () => {
     const waitingListRequest = deferred<OrderPostingRow[]>();
     const waitingSummaryRequest = deferred<OrderPostingRow[]>();
@@ -254,7 +286,7 @@ describe("OrdersPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /全部/ }));
 
     const latestPosting = await screen.findByText("all-order");
-    const latestMessage = "已加载本地历史订单 1 个，销售额 222 RUB。";
+    const latestMessage = "\u5df2\u52a0\u8f7d\u672c\u5730\u5386\u53f2\u8ba2\u5355 1 \u4e2a\uff0c\u9500\u552e\u989d 222 CNY\u3002";
     expect(screen.getByText(latestMessage)).toBeTruthy();
     expect(screen.getByRole("button", { name: /全部/ }).textContent).toContain("3");
     expect(screen.getByRole("button", { name: /等待备货/ }).textContent).toContain("0");
@@ -275,6 +307,29 @@ describe("OrdersPage", () => {
     expect(screen.getByRole("button", { name: /下载勾选 \(1\)/ })).toBeTruthy();
   });
 
+  it("keeps the selected status when an earlier order sync finishes later", async () => {
+    const syncRequest = deferred<OrderPostingRow[]>();
+    const waitingOrder = order("waiting-order", "awaiting_packaging");
+    const deliveredOrder = order("delivered-order", "delivered");
+    vi.mocked(api.listOrderPostings).mockReturnValue(syncRequest.promise);
+    vi.mocked(api.listSavedOrderPostings).mockImplementation(async (query: StoredOrderQuery = {}) => (
+      query.status === "awaiting_packaging" ? [waitingOrder] : [waitingOrder, deliveredOrder]
+    ));
+
+    render(<OrdersPage shops={[shop("shop-a", "主店")]} settings={settings} onChanged={vi.fn()} onNavigate={vi.fn()} />);
+
+    expect(await screen.findByText("delivered-order")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /同步 Ozon 订单/ }));
+    await waitFor(() => expect(api.listOrderPostings).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: /等待备货/ }));
+    await waitFor(() => expect(screen.queryByText("delivered-order")).toBeNull());
+
+    syncRequest.resolve([deliveredOrder]);
+
+    await waitFor(() => expect(screen.getByText("waiting-order")).toBeTruthy());
+    expect(screen.queryByText("delivered-order")).toBeNull();
+  });
   it("uses an unfiltered summary for status counts in the current shop and keyword scope", async () => {
     window.localStorage.setItem(draftKey, JSON.stringify({
       selectedShopIds: ["shop-a"],

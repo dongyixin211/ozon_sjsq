@@ -10,6 +10,10 @@ vi.mock("../../lib/api", () => ({
     listWarehouses: vi.fn().mockResolvedValue([]),
     listCategories: vi.fn().mockResolvedValue([]),
     listOrderPostings: vi.fn().mockResolvedValue([]),
+    listOzonCookieSubjects: vi.fn().mockResolvedValue([]),
+    checkOzonCookieSubjects: vi.fn().mockResolvedValue([]),
+    listColorSampleProducts: vi.fn().mockResolvedValue({ items: [] }),
+    updateColorSampleProduct: vi.fn().mockResolvedValue({ productId: 1001 }),
     startListingMaintenance: vi.fn(),
     cancelJob: vi.fn(),
   },
@@ -104,6 +108,10 @@ describe("OzonPage", () => {
     vi.mocked(api.listWarehouses).mockReset().mockResolvedValue([]);
     vi.mocked(api.listCategories).mockReset().mockResolvedValue([]);
     vi.mocked(api.listOrderPostings).mockReset().mockResolvedValue([]);
+    vi.mocked(api.listOzonCookieSubjects).mockReset().mockResolvedValue([]);
+    vi.mocked(api.checkOzonCookieSubjects).mockReset().mockResolvedValue([]);
+    vi.mocked(api.listColorSampleProducts).mockReset().mockResolvedValue({ items: [] });
+    vi.mocked(api.updateColorSampleProduct).mockReset().mockResolvedValue({ productId: 1001, imageUrl: "https://example.com/image-1.jpg" });
     vi.mocked(api.startListingMaintenance).mockReset().mockImplementation(async (request) => ({
       id: `job-${request.shopId}`,
       kind: "listing_maintenance",
@@ -115,6 +123,32 @@ describe("OzonPage", () => {
       updatedAt: "2026-07-09T00:00:00.000Z",
     }));
     vi.mocked(api.cancelJob).mockReset().mockResolvedValue(true);
+  });
+
+  it("shows subject immediately and checks cookies only when requested", async () => {
+    const subjects = [{
+      subjectId: "244788115",
+      lastSyncedAt: "2026-08-29T06:48:15.000Z",
+      cookieStatus: "stored" as const,
+      shops: [
+        { id: "shop-a", name: "\u4e3b\u5e971", companyId: "4481877", cookieStored: true },
+        { id: "shop-b", name: "\u5e97\u94fa2", companyId: "5256832", cookieStored: true },
+      ],
+    }];
+    vi.mocked(api.listOzonCookieSubjects).mockResolvedValue(subjects);
+    vi.mocked(api.checkOzonCookieSubjects).mockResolvedValue([{ ...subjects[0], cookieStatus: "valid" }]);
+
+    render(<OzonPage shops={[shop("shop-a", "\u4e3b\u5e971"), shop("shop-b", "\u5e97\u94fa2")]} settings={settings} onChanged={vi.fn()} onNavigate={vi.fn()} />);
+
+    expect(await screen.findAllByText("244788115")).toHaveLength(2);
+    expect(screen.getAllByText("\u7b49\u5f85\u68c0\u6d4b")).toHaveLength(2);
+    expect(api.checkOzonCookieSubjects).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "\u68c0\u67e5 Cookie" }));
+
+    await waitFor(() => expect(api.checkOzonCookieSubjects).toHaveBeenCalledTimes(1));
+    expect(await screen.findAllByText("Cookie \u6709\u6548")).toHaveLength(2);
+    expect(screen.queryByRole("heading", { name: "Ozon \u4e3b\u4f53\u4e0e Cookie" })).toBeNull();
   });
 
   afterEach(() => {
@@ -327,5 +361,31 @@ describe("OzonPage", () => {
     expect(within(navigation).queryByText("用 Excel、图片目录和商品模板创建 Ozon 上架任务。")).toBeNull();
     fireEvent.click(within(navigation).getByRole("button", { name: "更新商品" }));
     expect(await screen.findByRole("heading", { name: "已上架更新" })).toBeTruthy();
+  });
+
+  it("updates color samples from the standalone card", async () => {
+    vi.mocked(api.listColorSampleProducts).mockResolvedValue({
+      items: [{ productId: 1001, offerId: "SKU-COLOR", name: "Merged product", imageUrl: "https://example.com/first.jpg" }],
+    });
+
+    render(
+      <OzonPage
+        shops={[shop("shop-a", "Main shop")]}
+        settings={settings}
+        onChanged={vi.fn()}
+        onNavigate={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "功能中心" }));
+    const navigation = await screen.findByRole("navigation", { name: "Ozon 任务导航" });
+    fireEvent.click(within(navigation).getByRole("button", { name: "颜色样板" }));
+    fireEvent.click(screen.getByRole("button", { name: "扫描在售合并商品" }));
+
+    expect(await screen.findByText("SKU-COLOR")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "更新全部颜色样板" }));
+
+    await waitFor(() => expect(api.updateColorSampleProduct).toHaveBeenCalledWith("shop-a", 1001));
+    expect((await screen.findAllByText("更新完成：成功 1 个，失败 0 个。")).length).toBeGreaterThan(0);
   });
 });

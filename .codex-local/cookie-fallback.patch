@@ -1,0 +1,32 @@
+﻿*** Begin Patch
+*** Update File: browser-extension/ozon-cookie-sync/manifest.json
+@@
+-  "version": "0.1.0",
++  "version": "0.1.1",
+@@
+-  "permissions": ["cookies", "activeTab"],
++  "permissions": ["cookies", "activeTab", "scripting"],
+*** Update File: browser-extension/ozon-cookie-sync/popup.js
+@@
+ async function currentTab() {
+   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+   return tab;
+ }
++
++async function currentPageCookies(tabId) {
++  const [result] = await chrome.scripting.executeScript({
++    target: { tabId },
++    func: () => document.cookie,
++  });
++  return String(result?.result || "");
++}
+@@
+   const cookies = [...new Map(cookieGroups.flat().map((item) => [
+     [item.storeId, item.domain, item.path, item.name].join("|"),
+     item,
+   ])).values()];
+-  const cookie = buildCookieHeader(cookies);
++  const apiCookie = buildCookieHeader(cookies);
++  const pageCookie = await currentPageCookies(tab.id);
++  const cookie = [apiCookie, pageCookie].filter(Boolean).join("; ");
+*** End Patch

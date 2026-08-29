@@ -235,7 +235,10 @@ async fn repair_shop_images(
                 break;
             }
             match ozon
-                .import_product_pictures(candidate.product_id, candidate.item.image_urls.clone())
+                .import_product_pictures(
+                    candidate.product_id,
+                    candidate.item.image_urls.clone(),
+                )
                 .await
             {
                 Ok(response) => {

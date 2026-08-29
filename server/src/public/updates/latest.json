@@ -1,11 +1,11 @@
 {
-  "version": "0.3.55",
-  "notes": "仅上传压缩图片，减少 OSS 占用和流量",
-  "pub_date": "2026-08-25T16:47:52.009Z",
+  "version": "0.3.59",
+  "notes": "新增 Ozon 浏览器 Cookie 同步、店铺主体关系显示与订单下载前 Cookie 校验；优化 Cookie 失效提示。",
+  "pub_date": "2026-08-29T11:22:33.210Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdW02Tk5zSWZ0SUJUcTM4UkdFZ1BKRWpxRXYvZmt1QTIwSTA2ajNPOGF6VG52Z0JVSWRuKy93K2I5TGdrUzhYZDBMM0p3Sk8wbDRFbUxXOEpPbFlSNEhqWk5kcDNOUkFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg3Njc2Mjc5CWZpbGU6T3pvbiBTSlNRXzAuMy41NV94NjQtc2V0dXAuZXhlCmRUcDNaZjAwY0JQN2x5bG9XRkJ2MzUrWUtONXhISWE2d3BWV0tsOUNaNHZFVmJldUorS0FrU1pER0x2S0RQT1JwYmJvNnI4TmJIVTU2Z1k1Y0RJN0R3PT0K",
-      "url": "https://ghfjscfw.oss-cn-hangzhou.aliyuncs.com/releases/windows/Ozon%20SJSQ_0.3.55_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdW02Tk5zSWZ0SVBuQzNKdG9jV0tSVXVBYjlleFRHVFdDN2JyQTRMQ3kzNlUzNG1jRy80QVV3VmNNWWNQVExGMUNNb0NFWG8waXJncDhYL2gwZlU4Z3ZKQTIrSmkxQVFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg4MDAyNDA3CWZpbGU6T3pvbiBTSlNRXzAuMy41OV94NjQtc2V0dXAuZXhlCjRrcXRsaFFrblBqZVFFeEtreHBkVDYvWDVuWUorVFNFb0Z5cHR2b3B4OUd4dUl3a1UrS09pREJKeDU4NGkxcDBVaVhmcVgrQWJJUGVRdGhhR3FkdkR3PT0K",
+      "url": "https://ghfjscfw.oss-cn-hangzhou.aliyuncs.com/releases/windows/Ozon%20SJSQ_0.3.59_x64-setup.exe"
     }
   }
 }

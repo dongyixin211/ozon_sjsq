@@ -92,6 +92,12 @@ impl Database {
               value TEXT NOT NULL
 
             );
+            CREATE TABLE IF NOT EXISTS ozon_subject_shops (
+              subject_id TEXT NOT NULL,
+              shop_id TEXT NOT NULL UNIQUE,
+              updated_at TEXT NOT NULL,
+              PRIMARY KEY (subject_id, shop_id)
+            );
             CREATE TABLE IF NOT EXISTS auto_listing_scheduler_state (
               account_id TEXT NOT NULL,
               plan_id TEXT NOT NULL,
@@ -1159,6 +1165,44 @@ impl Database {
         self.get_shop(shop_id)
     }
 
+    pub fn bind_shop_to_ozon_subject(&self, subject_id: &str, shop_id: &str) -> Result<()> {
+        self.get_shop(shop_id)?;
+        self.conn.execute(
+            r#"
+            INSERT INTO ozon_subject_shops (subject_id, shop_id, updated_at)
+            VALUES (?1, ?2, ?3)
+            ON CONFLICT(shop_id) DO UPDATE SET
+              subject_id = excluded.subject_id,
+              updated_at = excluded.updated_at
+            "#,
+            params![subject_id, shop_id, Utc::now().to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_ozon_subject_shops(&self, subject_id: &str) -> Result<Vec<Shop>> {
+        let shop_ids = {
+            let mut stmt = self.conn.prepare(
+                "SELECT shop_id FROM ozon_subject_shops WHERE subject_id = ?1 ORDER BY updated_at ASC",
+            )?;
+            let rows = stmt.query_map(params![subject_id], |row| row.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        shop_ids
+            .into_iter()
+            .map(|shop_id| self.get_shop(&shop_id))
+            .collect()
+    }
+
+    pub fn list_ozon_subject_bindings(&self) -> Result<Vec<(String, String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT subject_id, shop_id, updated_at FROM ozon_subject_shops ORDER BY subject_id, updated_at ASC",
+        )?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .context("无法读取 Ozon 主体绑定")
+    }
+
     pub fn shop_with_effective_oss(&self, shop_id: &str) -> Result<(Shop, String)> {
         let mut shop = self.get_shop(shop_id)?;
         let oss_source = self.effective_oss_source(&shop)?;
@@ -1413,7 +1457,7 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
-#[test]
+    #[test]
     fn shop_maintenance_action_cost_roundtrips() {
         let path = std::env::temp_dir().join(format!("ozon-sjsq-test-{}.sqlite3", Uuid::new_v4()));
         let db = Database::open_at(path.clone()).unwrap();

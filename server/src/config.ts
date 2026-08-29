@@ -1,4 +1,4 @@
-import "dotenv/config";
+﻿import "dotenv/config";
 import { z } from "zod";
 
 const envSchema = z.object({
@@ -31,6 +31,12 @@ const envSchema = z.object({
   TITLE_GENERATION_GLOBAL_CONCURRENCY: z.coerce.number().int().positive().max(4).default(2),
   TITLE_GENERATION_USER_CONCURRENCY: z.coerce.number().int().positive().max(2).default(1),
   ALIPAY_ENABLED: z.coerce.boolean().default(false),
+  MPAY_ENABLED: z.coerce.boolean().default(false),
+  MPAY_BASE_URL: z.string().url().default("https://pay.dyxtoolai.cn"),
+  MPAY_PID: z.string().optional().default(""),
+  MPAY_SECRET: z.string().optional().default(""),
+  MPAY_NOTIFY_URL: z.union([z.string().url(), z.literal("")]).default(""),
+  MPAY_RETURN_URL: z.union([z.string().url(), z.literal("")]).default(""),
   ALIPAY_APP_ID: z.string().optional().default(""),
   ALIPAY_GATEWAY: z.string().url().default("https://openapi.alipay.com/gateway.do"),
   ALIPAY_PRIVATE_KEY: z.string().optional().default(""),
@@ -76,3 +82,6 @@ export const planRules = {
 } as const;
 
 export type PlanCode = keyof typeof planRules;
+
+
+

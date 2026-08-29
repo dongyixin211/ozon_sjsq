@@ -438,7 +438,7 @@
         </section>
         <section class="nav-group" data-nav-group="accounts">
           <button class="nav-group-toggle" type="button" aria-expanded="false"><span>账户与授权</span><span class="nav-group-chevron">›</span></button>
-          <div class="nav-group-links"><a class="nav-item" data-page-link="users" href="/admin/ui/users"><span>用户与会员</span></a><a class="nav-item" data-page-link="licenses" href="/admin/ui/licenses"><span>授权码</span></a></div>
+          <div class="nav-group-links"><a class="nav-item" data-page-link="users" href="/admin/ui/users"><span>用户与会员</span></a><a class="nav-item" data-page-link="licenses" href="/admin/ui/licenses"><span>授权码</span></a><a class="nav-item" data-page-link="membershipPayments" href="/admin/ui/membershipPayments"><span>充值记录</span></a></div>
         </section>
         <section class="nav-group" data-nav-group="permissions">
           <button class="nav-group-toggle" type="button" aria-expanded="false"><span>权限管理</span><span class="nav-group-chevron">›</span></button>
@@ -590,7 +590,7 @@
       </section>
 
       <section id="page-roles" class="page">
-        <div class="panel"><div class="panel-header"><div><h2>用户角色</h2><span class="muted">选择用户角色后立即生效</span></div><button class="secondary" id="loadRoles">刷新</button></div><div class="table-wrap"><table><thead><tr><th>手机号</th><th>昵称</th><th>当前角色</th><th>保存</th></tr></thead><tbody id="rolesBody"></tbody></table></div></div>
+        <div class="panel"><div class="panel-header"><div><h2>用户角色</h2><span class="muted">选择用户角色后立即生效</span></div><button class="secondary" id="loadRoles">刷新</button></div><div class="toolbar" style="margin:12px 0"><input id="rolesKeyword" class="search-input" placeholder="搜索手机号或昵称" /><button class="primary" id="searchRoles">查询</button><button class="secondary" id="clearRolesSearch">清空</button><label class="muted">每页 <select id="rolesLimit"><option value="10">10</option><option value="20">20</option><option value="50">50</option><option value="100">100</option></select> 条</label><span id="rolesSummary" class="muted"></span></div><div class="table-wrap"><table><thead><tr><th>手机号</th><th>昵称</th><th>当前角色</th><th>保存</th></tr></thead><tbody id="rolesBody"></tbody></table></div><div id="rolesPager" class="pager"></div></div>
       </section>
       <section id="page-features" class="page">
         <div class="panel"><div class="panel-header"><div><h2>功能开关</h2><span class="muted">设置功能默认可见的角色</span></div><button class="secondary" id="loadFeatures">刷新</button></div><div class="table-wrap"><table><thead><tr><th>功能</th><th>分组</th><th>默认角色</th><th>状态</th><th>保存</th></tr></thead><tbody id="featuresBody"></tbody></table></div></div>
@@ -665,6 +665,14 @@
             </table>
           </div>
           <div id="keysPager" class="pager"></div>
+        </div>
+      </section>
+
+      <section id="page-membershipPayments" class="page">
+        <div class="panel">
+          <div class="panel-header"><div><h2>充值记录</h2><span class="muted">支付宝会员订阅订单</span></div><button class="secondary" id="loadMembershipPayments">刷新</button></div>
+          <div class="table-wrap"><table><thead><tr><th>用户</th><th>套餐</th><th>金额</th><th>状态</th><th>创建时间</th><th>支付时间</th><th>交易号</th></tr></thead><tbody id="membershipPaymentsBody"></tbody></table></div>
+          <div id="membershipPaymentsPager" class="pager"></div>
         </div>
       </section>
 
@@ -1009,6 +1017,7 @@
       auditLogs: ["操作日志", "查看角色与功能授权记录"],
       users: ["用户", "注册用户、会员状态、设备解绑"],
       licenses: ["授权码", "生成、筛选和追踪授权码"],
+      membershipPayments: ["充值记录", "查看支付宝会员订阅订单"],
       ai: ["AI 设置", "云端模型、接口和默认 Prompt"],
       imageRules: ["商品比例", "维护商品类型和精确图片比例"],
       gallery: ["云图库", "图片资产和使用情况"],
@@ -1025,7 +1034,7 @@
       featured: { offset: 0, limit: 10, total: 0 },
       imageRules: { total: 0 },
       mockups: { total: 0 },
-      roles: { offset: 0, limit: 100, total: 0 },
+      roles: { offset: 0, limit: 10, total: 0, keyword: "" },
       features: { total: 0 },
       auditLogs: { offset: 0, limit: 100, total: 0 },
     };
@@ -1100,6 +1109,10 @@
     window.addEventListener("popstate", () => showPage(routePage()));
 
     document.getElementById("loadRoles").onclick = () => loadPageData("roles", { force: true });
+    document.getElementById("searchRoles").onclick = () => { state.roles.offset = 0; loadPageData("roles", { force: true }); };
+    document.getElementById("clearRolesSearch").onclick = () => { document.getElementById("rolesKeyword").value = ""; state.roles.offset = 0; loadPageData("roles", { force: true }); };
+    document.getElementById("rolesKeyword").addEventListener("keydown", (event) => { if (event.key === "Enter") { state.roles.offset = 0; loadPageData("roles", { force: true }); } });
+    document.getElementById("rolesLimit").addEventListener("change", () => { state.roles.offset = 0; loadPageData("roles", { force: true }); });
     document.getElementById("loadFeatures").onclick = () => loadPageData("features", { force: true });
     document.getElementById("loadAuditLogs").onclick = () => loadPageData("auditLogs", { force: true });
     document.getElementById("loadMembershipPayments").onclick = () => loadPageData("membershipPayments", { force: true });
@@ -1315,6 +1328,7 @@
         features: loadFeatures,
         auditLogs: loadAuditLogs,
         licenses: loadKeys,
+        membershipPayments: loadMembershipPayments,
         ai: loadAiSettings,
         imageRules: loadImageRules,
         gallery: loadGallery,
@@ -1474,7 +1488,12 @@
     }
 
     async function loadRoles(options = {}) {
-      const data = await requestAdmin("/admin/users?limit=100&offset=0", { silent: options.silent });
+      state.roles.limit = Number(document.getElementById("rolesLimit").value || state.roles.limit || 10);
+      state.roles.keyword = document.getElementById("rolesKeyword").value.trim();
+      const params = new URLSearchParams({ keyword: state.roles.keyword, limit: String(state.roles.limit), offset: String(state.roles.offset) });
+      const data = await requestAdmin(`/admin/users?${params}`, { silent: options.silent });
+      state.roles.total = data.total || 0;
+      state.roles.offset = Math.min(data.offset || 0, Math.max(0, state.roles.total - 1));
       const body = document.getElementById("rolesBody");
       body.innerHTML = (data.users || []).map((user) => {
         const roles = user.roles || [user.role];
@@ -1495,6 +1514,8 @@
           await loadRoles({ silent: true });
         };
       });
+      document.getElementById("rolesSummary").textContent = `共 ${formatNumber(state.roles.total)} 个用户`;
+      renderPager("rolesPager", state.roles, () => loadPageData("roles", { force: true }));
       if (!options.silent) setMessage("用户角色已刷新");
     }
 
@@ -2138,11 +2159,11 @@
 
     async function loadMembershipPayments(options = {}) {
       const body = document.getElementById("membershipPaymentsBody");
-      body.innerHTML = emptyRow(7, "????????...");
+      body.innerHTML = emptyRow(7, "正在加载充值记录...");
       const data = await requestAdmin("/admin/membership-payments?limit=" + state.membershipPayments.limit + "&offset=" + state.membershipPayments.offset, { silent: options.silent });
       state.membershipPayments.total = data.total || 0;
       state.membershipPayments.offset = data.offset || 0;
-      body.innerHTML = data.payments.length ? data.payments.map((payment) => `<tr><td>${escapeHtml(payment.phone)}${payment.display_name ? " / " + escapeHtml(payment.display_name) : ""}</td><td>${escapeHtml(payment.plan)}</td><td>?${escapeHtml(payment.amount)}</td><td>${escapeHtml(payment.status)}</td><td>${formatDate(payment.created_at)}</td><td>${formatDate(payment.paid_at)}</td><td>${escapeHtml(payment.alipay_trade_no || payment.out_trade_no)}</td></tr>`).join("") : emptyRow(7, "??????");
+      body.innerHTML = data.payments.length ? data.payments.map((payment) => `<tr><td>${escapeHtml(payment.phone)}${payment.display_name ? " / " + escapeHtml(payment.display_name) : ""}</td><td>${paymentPlanBadge(payment.plan)}</td><td>¥${escapeHtml(payment.amount)}</td><td>${paymentStatusBadge(payment.status)}</td><td>${formatDate(payment.created_at)}</td><td>${formatDate(payment.paid_at)}</td><td>${escapeHtml(payment.alipay_trade_no || payment.out_trade_no)}</td></tr>`).join("") : emptyRow(7, "暂无充值记录");
       renderPager("membershipPaymentsPager", state.membershipPayments, () => loadPageData("membershipPayments", { force: true }));
     }
 
@@ -2485,6 +2506,29 @@
       };
     }
 
+    function paymentPlanLabel(plan) {
+      if (plan === "monthly") return "月卡";
+      if (plan === "quarterly") return "季卡";
+      if (plan === "yearly") return "年卡";
+      return plan || "未知套餐";
+    }
+
+    function paymentPlanBadge(plan) {
+      return '<span class="badge">' + escapeHtml(paymentPlanLabel(plan)) + '</span>';
+    }
+
+    function paymentStatusLabel(status) {
+      if (status === "paid") return "已支付";
+      if (status === "pending") return "待支付";
+      if (status === "failed") return "支付失败";
+      if (status === "cancelled") return "已取消";
+      return status || "未知状态";
+    }
+
+    function paymentStatusBadge(status) {
+      const tone = status === "paid" ? "ok" : status === "failed" || status === "cancelled" ? "bad" : "warn";
+      return '<span class="badge ' + tone + '">' + escapeHtml(paymentStatusLabel(status)) + '</span>';
+    }
     function membershipBadge(user) {
       const expiresAt = user.membership_expires_at ? new Date(user.membership_expires_at).getTime() : 0;
       if (!expiresAt) return '<span class="badge">未开通</span>';

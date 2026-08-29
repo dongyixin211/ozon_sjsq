@@ -141,6 +141,23 @@ describe("AuthGate", () => {
     expect(screen.queryByText("会员授权登录")).toBeNull();
   });
 
+  it("allows signed-in users without membership into the workspace", async () => {
+    meMock.mockResolvedValue({
+      ok: true,
+      user: { ...betaUser, role: "member" },
+      features: [],
+    });
+    setCloudToken("member-token");
+
+    render(
+      <AuthGate settings={settings}>
+        <div>subscription workspace</div>
+      </AuthGate>,
+    );
+
+    expect(await screen.findByText("subscription workspace")).toBeTruthy();
+  });
+
   it("allows beta users into the workspace so they can access subscription", async () => {
     meMock.mockResolvedValue({
       ok: true,

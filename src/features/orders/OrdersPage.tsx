@@ -37,7 +37,6 @@ interface OrderDocumentsDraft {
   downloadMaterials?: boolean;
   selectedShopIds?: string[];
   manualShopId?: string;
-  cookieShopId?: string;
   dateFrom?: string;
   dateTo?: string;
   syncStatus?: string;
@@ -122,8 +121,6 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
   const [outputRoot, setOutputRoot] = useState(savedOrderDraft.orderOutputRoot ?? settings.defaultOutputRoot);
   const [manualShopId, setManualShopId] = useState(() => restoreShopId(savedOrderDraft.manualShopId, activeShops));
   const [manualOrdersText, setManualOrdersText] = useState("");
-  const [cookieShopId, setCookieShopId] = useState(() => restoreShopId(savedOrderDraft.cookieShopId, activeShops));
-  const [sellerCookie, setSellerCookie] = useState("");
   const [downloadMaterials, setDownloadMaterials] = useState(savedOrderDraft.downloadMaterials ?? false);
   const [baiduCookie, setBaiduCookie] = useState(settings.baiduCookie);
   const [baiduSearchDir, setBaiduSearchDir] = useState(savedOrderDraft.baiduSearchDir ?? "/");
@@ -132,6 +129,8 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
   const [result, setResult] = useState("");
   const [loading, setLoading] = useState(false);
   const latestSavedOrderRequestId = useRef(0);
+  const statusFilterRef = useRef(statusFilter);
+  statusFilterRef.current = statusFilter;
 
   useEffect(() => {
     if (activeShops.length === 0) {
@@ -146,8 +145,7 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
       setSelectedShopIds(validSelectedShopIds.length > 0 ? validSelectedShopIds : restoreShopIds(savedOrderDraft.selectedShopIds, activeShops));
     }
     if (!manualShopId || !activeIds.has(manualShopId)) setManualShopId(restoreShopId(savedOrderDraft.manualShopId, activeShops));
-    if (!cookieShopId || !activeIds.has(cookieShopId)) setCookieShopId(restoreShopId(savedOrderDraft.cookieShopId, activeShops));
-  }, [activeShops, selectedShopIds, manualShopId, cookieShopId, savedOrderDraft]);
+  }, [activeShops, selectedShopIds, manualShopId, savedOrderDraft]);
 
   useEffect(() => {
     loadSavedOrders().catch((error) => setResult(readableError(error)));
@@ -179,7 +177,6 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
       downloadMaterials,
       selectedShopIds,
       manualShopId,
-      cookieShopId,
       dateFrom,
       dateTo,
       syncStatus,
@@ -195,7 +192,6 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
     downloadMaterials,
     selectedShopIds,
     manualShopId,
-    cookieShopId,
     dateFrom,
     dateTo,
     syncStatus,
@@ -205,18 +201,22 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
     pageSize,
   ]);
 
-  const selectedRows = rows.filter((row) => selectedKeys.includes(rowKey(row)));
+  const visibleRows = useMemo(
+    () => statusFilter ? rows.filter((row) => row.status === statusFilter) : rows,
+    [rows, statusFilter],
+  );
+  const selectedRows = visibleRows.filter((row) => selectedKeys.includes(rowKey(row)));
   const statusCounts = useMemo(() => countByStatus(summaryRows), [summaryRows]);
-  const totals = useMemo(() => summarizeOrders(rows), [rows]);
+  const totals = useMemo(() => summarizeOrders(visibleRows), [visibleRows]);
   const selectedTotals = useMemo(() => summarizeOrders(selectedRows), [selectedRows]);
-  const estimatedProfit = useMemo(() => rows.reduce((sum, row) => sum + (row.estimatedGrossProfit ?? 0), 0), [rows]);
+  const estimatedProfit = useMemo(() => visibleRows.reduce((sum, row) => sum + (row.estimatedGrossProfit ?? 0), 0), [visibleRows]);
   const shopById = useMemo(() => new Map(shops.map((shop) => [shop.id, shop])), [shops]);
   const categoryCosts = useMemo<ShopCategoryCost[]>(() => shops.flatMap((shop) => (shop.maintenanceActionConfigs ?? []).filter((config) => config.unitCost !== undefined && config.categoryName).map((config) => ({ shopId: shop.id, category: config.categoryName!, unitCost: config.unitCost! }))), [shops]);
-  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const pageCount = Math.max(1, Math.ceil(visibleRows.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const pageStart = (currentPage - 1) * pageSize;
-  const pageEnd = Math.min(pageStart + pageSize, rows.length);
-  const pagedRows = rows.slice(pageStart, pageEnd);
+  const pageEnd = Math.min(pageStart + pageSize, visibleRows.length);
+  const pagedRows = visibleRows.slice(pageStart, pageEnd);
 
   useEffect(() => {
     if (page > pageCount) setPage(pageCount);
@@ -255,7 +255,7 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
     const requestId = latestSavedOrderRequestId.current + 1;
     latestSavedOrderRequestId.current = requestId;
     const query = resolveStoredOrderQuery({
-      currentStatus: statusFilter,
+      currentStatus: statusFilterRef.current,
       shopIds: overrides.shopIds ?? selectedShopIds,
       keyword: overrides.keyword ?? keyword,
       limit,
@@ -270,11 +270,12 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
         api.listSavedOrderPostings(summaryQuery),
       ]);
       if (!isLatestOrderRequest(requestId, latestSavedOrderRequestId.current)) return false;
-      setRows(sortRows(nextRows));
+      const filteredRows = query.status ? nextRows.filter((row) => row.status === query.status) : nextRows;
+      setRows(sortRows(filteredRows));
       setPage(1);
       setSummaryRows(nextSummaryRows);
       setSelectedKeys([]);
-      setMessage(`已加载本地历史订单 ${nextRows.length} 个，销售额 ${formatMoney(totalSales(nextRows))}。`);
+      setMessage(`已加载本地历史订单 ${nextRows.length} 个，销售额 ${formatMoney(totalSales(filteredRows))}。`);
       if (options.syncCloud !== false) {
         uploadSavedOrderRowsToCloud(nextRows, query.shopIds ?? [], requestId);
       }
@@ -397,15 +398,6 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
     }
   };
 
-  const saveSellerCookie = async () => {
-    if (!cookieShopId) throw new Error("请先选择保存到哪个店铺");
-    if (!sellerCookie.trim()) throw new Error("请粘贴这个店铺自己的 Ozon 后台 Cookie");
-    const saved = await api.saveShopSellerCookie(cookieShopId, sellerCookie);
-    setSellerCookie("");
-    setMessage(`${saved.name} 的 Ozon 后台 Cookie 已保存。`);
-    onChanged();
-  };
-
   const openShippingLabelDialog = (rowsToDownload: OrderPostingRow[]) => {
     if (rowsToDownload.length === 0) throw new Error("请先勾选要下载的订单");
     if (!outputRoot.trim()) throw new Error("请选择输出目录");
@@ -510,11 +502,15 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
   };
 
   const toggleAllRows = (checked: boolean) => {
-    setSelectedKeys(checked ? rows.map(rowKey) : []);
+    setSelectedKeys(checked ? visibleRows.map(rowKey) : []);
   };
 
   const applyStatusFilter = (nextStatus: string) => {
+    statusFilterRef.current = nextStatus;
     setStatusFilter(nextStatus);
+    setRows([]);
+    setSelectedKeys([]);
+    setPage(1);
     loadSavedOrders({ status: nextStatus }).catch((error) => setResult(readableError(error)));
   };
 
@@ -622,15 +618,15 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
             <h2>订单列表</h2>
             <p className="muted">状态保持 Ozon 原状态，同时显示中文含义；等待备货支持直接提交备货。</p>
           </div>
-          <button className="secondary-button" onClick={() => toggleAllRows(selectedKeys.length !== rows.length)}>
-            {selectedKeys.length === rows.length && rows.length > 0 ? "取消全选" : "全选"}
+          <button className="secondary-button" onClick={() => toggleAllRows(selectedKeys.length !== visibleRows.length)}>
+            {selectedKeys.length === visibleRows.length && visibleRows.length > 0 ? "取消全选" : "全选"}
           </button>
         </div>
         <div className="table-wrap order-table-wrap">
           <table className="order-table">
             <thead>
               <tr>
-                <th><input type="checkbox" checked={rows.length > 0 && selectedKeys.length === rows.length} onChange={(event) => toggleAllRows(event.target.checked)} /></th>
+                <th><input type="checkbox" checked={visibleRows.length > 0 && selectedKeys.length === visibleRows.length} onChange={(event) => toggleAllRows(event.target.checked)} /></th>
                 <th>货件编号</th>
                 <th>状态</th>
                 <th>已接收</th>
@@ -700,12 +696,12 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
                   </tr>
                 );
               })}
-              {rows.length === 0 ? <tr><td colSpan={13} className="muted">暂无历史订单。请先点击“同步 Ozon 订单”。</td></tr> : null}
+              {loading ? <tr><td colSpan={13} className="muted">正在加载订单...</td></tr> : visibleRows.length === 0 ? <tr><td colSpan={13} className="muted">暂无历史订单。请先点击“同步 Ozon 订单”。</td></tr> : null}
             </tbody>
           </table>
         </div>
         <div className="pagination-bar order-pagination-bar">
-          <span>{rows.length > 0 ? `显示 ${pageStart + 1}-${pageEnd}，共 ${rows.length} 条` : "共 0 条"}</span>
+          <span>{visibleRows.length > 0 ? `显示 ${pageStart + 1}-${pageEnd}，共 ${visibleRows.length} 条` : "共 0 条"}</span>
           <div className="toolbar">
             <label className="order-page-size">
               每页
@@ -730,28 +726,14 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>下载与 Cookie 设置</h2>
-            <p className="muted">Ozon 后台 Cookie 按店铺分别保存；订单标签和文件下载仍使用这里的设置。</p>
+            <h2>下载设置</h2>
+            <p className="muted">Ozon Cookie 与主体关系统一在“上架”页面管理；这里仅保留订单输出和百度网盘素材设置。</p>
           </div>
-          <button className="secondary-button" onClick={() => saveSellerCookie().catch((error) => setResult(readableError(error)))}>保存当前店铺 Cookie</button>
         </div>
         <div className="form-grid">
           <div className="field">
-            <label>保存 Cookie 到店铺</label>
-            <select value={cookieShopId} onChange={(event) => setCookieShopId(event.target.value)}>
-              <option value="">选择店铺</option>
-              {activeShops.map((shop) => (
-                <option key={shop.id} value={shop.id}>{shop.name} {shop.ozonSellerCookieStored ? "(已保存)" : "(未保存)"}</option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
             <label>输出目录</label>
             <PathInput value={outputRoot} onChange={setOutputRoot} mode="dir" output />
-          </div>
-          <div className="field">
-            <label>Ozon 后台 Cookie</label>
-            <textarea rows={5} value={sellerCookie} onChange={(event) => setSellerCookie(event.target.value)} placeholder="只粘贴所选店铺自己的 Cookie、Cookie: ... 或 Copy as cURL" />
           </div>
           <div className="field">
             <label>百度网盘 Cookie</label>
@@ -885,9 +867,9 @@ function rowTime(row: OrderPostingRow) {
   return new Date(row.inProcessAt || row.shipmentDate || row.syncedAt || 0).getTime();
 }
 
-function formatMoney(value: number | undefined, currency = "RUB") {
+function formatMoney(value: number | undefined, _currency = "CNY") {
   if (value === undefined) return "-";
-  return `${value.toFixed(2).replace(/\.00$/, "")} ${currency}`;
+  return `${value.toFixed(2).replace(/\.00$/, "")} CNY`;
 }
 
 function formatDateTime(value: string | undefined): string {
