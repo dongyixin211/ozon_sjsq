@@ -686,10 +686,6 @@ fn handle_command(app: tauri::AppHandle, input: AssistantCommandRequest) -> Resu
         "preflight_listed_update" => to_value(tauri::async_runtime::block_on(
             commands::preflight_listed_update(state, arg(&args, "request")?),
         )),
-        "test_oss_upload" => to_value(tauri::async_runtime::block_on(commands::test_oss_upload(
-            state,
-            arg(&args, "shopId")?,
-        ))),
         "start_listed_update" => {
             to_value(commands::start_listed_update(state, arg(&args, "request")?))
         }
@@ -734,6 +730,8 @@ fn handle_command(app: tauri::AppHandle, input: AssistantCommandRequest) -> Resu
             state,
             arg(&args, "shopId")?,
             optional_arg(&args, "priceMultiplier")?,
+            arg(&args, "cloudApiBaseUrl")?,
+            optional_arg(&args, "cloudAuthToken")?,
         )),
         "start_follow_automation" => to_value(commands::start_follow_automation(
             state,

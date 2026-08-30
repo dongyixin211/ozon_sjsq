@@ -1,10 +1,10 @@
 use crate::core::business;
+use crate::core::batch::CloudListingImageUploader;
 use crate::core::jobs::JobRegistry;
 use crate::core::media;
 use crate::core::models::{
     AttributeDictionaryValue, FollowAutomationRequest, ImportPreviewInput, JobStatus, Shop,
 };
-use crate::core::oss::AliyunOssClient;
 use crate::core::ozon::{extract_items, OzonSellerClient};
 use anyhow::{Context, Result};
 use reqwest::Client;
@@ -18,7 +18,6 @@ pub const DEFAULT_FOLLOW_PRICE_MULTIPLIER: f64 = 3.0;
 pub struct RuntimeOzonShop {
     pub shop: Shop,
     pub ozon_api_key: String,
-    pub oss_secret: Option<String>,
 }
 
 #[derive(Clone)]
@@ -54,11 +53,25 @@ pub async fn run_follow_sync(
     job_id: String,
     pairs: Vec<FollowSyncPair>,
     price_multiplier: f64,
+    cloud_api_base_url: String,
+    cloud_auth_token: Option<String>,
 ) {
+    let uploader = match CloudListingImageUploader::new(
+        &cloud_api_base_url,
+        cloud_auth_token.as_deref().unwrap_or_default(),
+    ) {
+        Ok(uploader) => uploader,
+        Err(error) => {
+            jobs.log(&job_id, "error", &format!("{error:#}"));
+            jobs.fail(&job_id, format!("{error:#}"));
+            return;
+        }
+    };
     match follow_sync_inner(
         &jobs,
         &job_id,
         pairs,
+        &uploader,
         FollowSyncLimits {
             price_multiplier,
             ..FollowSyncLimits::default()
@@ -103,6 +116,7 @@ async fn follow_sync_inner(
     jobs: &JobRegistry,
     job_id: &str,
     pairs: Vec<FollowSyncPair>,
+    uploader: &CloudListingImageUploader,
     limits: FollowSyncLimits,
 ) -> Result<FollowSyncOutcome> {
     if pairs.is_empty() {
@@ -197,6 +211,7 @@ async fn follow_sync_inner(
                 job_id,
                 &main_client,
                 &pair.follower,
+                uploader,
                 product,
                 limits.price_multiplier,
             )
@@ -261,6 +276,14 @@ async fn follow_automation_inner(
     }
 
     jobs.update(job_id, JobStatus::Running, 1, None);
+    let uploader = if request.auto_follow_sync {
+        Some(CloudListingImageUploader::new(
+            request.cloud_api_base_url.as_deref().unwrap_or_default(),
+            request.cloud_auth_token.as_deref().unwrap_or_default(),
+        )?)
+    } else {
+        None
+    };
     let interval_minutes = request.interval_minutes.clamp(1, 1440) as u64;
     let mut cycle = 1usize;
     let mut total_success = 0usize;
@@ -298,6 +321,7 @@ async fn follow_automation_inner(
                     jobs,
                     job_id,
                     pairs.clone(),
+                    uploader.as_ref().context("?????? OSS ???")?,
                     FollowSyncLimits {
                         max_created: remaining_follow_items,
                         price_multiplier: request.price_multiplier,
@@ -638,12 +662,13 @@ async fn build_follow_import_item(
     job_id: &str,
     client: &OzonSellerClient,
     follower: &RuntimeOzonShop,
+    uploader: &CloudListingImageUploader,
     product: &crate::core::models::OzonProductRow,
     price_multiplier: f64,
 ) -> Result<Value> {
     let source = load_full_product(client, &product.offer_id).await?;
     let image_urls =
-        upload_follow_images(jobs, job_id, follower, &product.offer_id, &source).await?;
+        upload_follow_images(jobs, job_id, follower, uploader, &product.offer_id, &source).await?;
     let source_price = product
         .price
         .clone()
@@ -698,6 +723,7 @@ async fn upload_follow_images(
     jobs: &JobRegistry,
     job_id: &str,
     follower: &RuntimeOzonShop,
+    uploader: &CloudListingImageUploader,
     offer_id: &str,
     source: &Value,
 ) -> Result<Vec<String>> {
@@ -717,7 +743,6 @@ async fn upload_follow_images(
         );
         return Ok(source_urls);
     };
-    let oss = follower_oss_client(follower)?;
     let http = Client::builder()
         .timeout(std::time::Duration::from_secs(180))
         .build()?;
@@ -736,17 +761,9 @@ async fn upload_follow_images(
         download_image(&http, source_url, &source_path).await?;
         let upload_path = temp_root.join(format!("watermarked-{}.png", index + 1));
         media::create_watermarked_upload_copy(&source_path, &watermark_path, &upload_path)?;
-        let object_key = business::build_oss_object_key(
-            &follower.shop.client_id,
-            offer_id,
-            &format!("follow-{}.png", index + 1),
-        )?;
-        jobs.log(
-            job_id,
-            "info",
-            &format!("{offer_id} 跟卖店水印图上传 OSS: {object_key}"),
-        );
-        uploaded_urls.push(oss.upload_file(&upload_path, &object_key).await?);
+        let filename = format!("follow-{}.png", index + 1);
+        jobs.log(job_id, "info", &format!("{offer_id} 跟卖店水印图上传平台统一 OSS: {filename}"));
+        uploaded_urls.push(uploader.upload_file(&upload_path, offer_id, &filename).await?);
     }
     Ok(uploaded_urls)
 }
@@ -799,16 +816,6 @@ fn safe_path_part(value: &str) -> String {
     } else {
         cleaned
     }
-}
-
-fn follower_oss_client(follower: &RuntimeOzonShop) -> Result<AliyunOssClient> {
-    AliyunOssClient::new(
-        follower.shop.oss_access_key_id.clone().unwrap_or_default(),
-        follower.oss_secret.clone().unwrap_or_default(),
-        follower.shop.oss_bucket.clone().unwrap_or_default(),
-        follower.shop.oss_endpoint.clone().unwrap_or_default(),
-        follower.shop.oss_public_domain.clone().unwrap_or_default(),
-    )
 }
 
 async fn load_full_product(client: &OzonSellerClient, offer_id: &str) -> Result<Value> {

@@ -364,6 +364,7 @@ async fn generate_title_rows_batch(
             job_id,
             client,
             request,
+            &items[next_index].0,
             &items[next_index].1,
             retry_limit,
         );
@@ -397,6 +398,7 @@ async fn generate_title_rows_batch(
                 job_id,
                 client,
                 request,
+                &items[next_index].0,
                 &items[next_index].1,
                 retry_limit,
             );
@@ -427,10 +429,11 @@ async fn generate_title_row_with_retry(
     model: String,
     pixel_vision_fallback: bool,
     title_template: String,
+    title_sku: String,
     image_path: PathBuf,
     retry_limit: usize,
 ) -> Result<(ContentRow, Option<String>)> {
-    let title_sku = image_file_stem(&image_path);
+    let title_sku = title_sku.trim().to_string();
     let title_prompt = render_prompt(&title_template, &title_sku, &[image_path.as_path()]);
     let image_refs = [image_path.as_path()];
     let mut last_error = String::new();
@@ -443,11 +446,11 @@ async fn generate_title_row_with_retry(
         {
             Ok(payload) if !payload.title.trim().is_empty() => {
                 return Ok((
-                    title_row(title_sku, payload),
+                    title_row(title_sku.clone(), payload),
                     (attempt > 1).then(|| {
                         format!(
                             "{} 第 {} 次重试后成功",
-                            image_file_stem(&image_path),
+                            title_sku,
                             attempt - 1
                         )
                     }),
@@ -540,6 +543,7 @@ fn spawn_title_task(
     job_id: &str,
     client: &OpenAiCompatibleClient,
     request: &MaterialsRequest,
+    sku: &str,
     image_path: &Path,
     retry_limit: usize,
 ) {
@@ -556,21 +560,19 @@ fn spawn_title_task(
     let pixel_vision_fallback = is_pixel_provider(&title_provider)
         && !model.eq_ignore_ascii_case(PIXEL_VISION_FALLBACK_MODEL);
     let title_template = request.title_prompt_template.clone();
+    let title_sku = sku.trim().to_string();
     let image_path = image_path.to_path_buf();
     let cloud_request = request.clone();
     let task_id = job_id.to_string();
     pending.spawn(async move {
         let started_at = std::time::Instant::now();
-        let image_id = image_path
-            .file_stem()
-            .and_then(|value| value.to_str())
-            .unwrap_or("image")
-            .to_string();
+        let image_id = title_sku.clone();
         let result = generate_title_row_with_retry(
             client,
             model,
             pixel_vision_fallback,
             title_template,
+            title_sku,
             image_path,
             retry_limit,
         )

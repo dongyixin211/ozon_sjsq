@@ -91,7 +91,6 @@ pub fn run() {
             core::commands::preflight_materials,
             core::commands::preflight_batch_upload,
             core::commands::preflight_listed_update,
-            core::commands::test_oss_upload,
             core::commands::start_listed_update,
             core::commands::reserve_order_shipping_labels,
             core::commands::download_order_shipping_labels,

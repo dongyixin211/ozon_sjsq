@@ -12,7 +12,7 @@ interface Props {
 
 export function SettingsPage({ settings, shops, onChanged }: Props) {
   const [localSettings, setLocalSettings] = useState(settings);
-  const [section, setSection] = useState<"shop" | "cloud" | "oss" | "dirs">("shop");
+  const [section, setSection] = useState<"shop" | "cloud" | "dirs">("shop");
   const [shopDraft, setShopDraft] = useState<ShopDraft>({
     name: "",
     clientId: "",
@@ -74,10 +74,9 @@ export function SettingsPage({ settings, shops, onChanged }: Props) {
           {[
             ["shop", "店铺与 Ozon"],
             ["cloud", "云服务"],
-            ["oss", "OSS 上传"],
             ["dirs", "默认目录"],
           ].map(([key, label]) => (
-            <button key={key} className={section === key ? "tab active" : "tab"} onClick={() => setSection(key as "shop" | "cloud" | "oss" | "dirs")}>
+            <button key={key} className={section === key ? "tab active" : "tab"} onClick={() => setSection(key as "shop" | "cloud" | "dirs")}>
               {label}
             </button>
           ))}
@@ -173,10 +172,6 @@ export function SettingsPage({ settings, shops, onChanged }: Props) {
             <label>店铺水印图片</label>
             <PathInput value={shopDraft.watermarkPath ?? ""} onChange={(value) => setShopDraft({ ...shopDraft, watermarkPath: value })} mode="file" />
           </div>
-          <div className="field">
-            <label>OSS AccessKeyId</label>
-            <input value={shopDraft.ossAccessKeyId} onChange={(event) => setShopDraft({ ...shopDraft, ossAccessKeyId: event.target.value })} />
-          </div>
         </div>
       </section> : null}
 
@@ -188,7 +183,7 @@ export function SettingsPage({ settings, shops, onChanged }: Props) {
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>名称</th><th>Client-Id</th><th>类型</th><th>跟卖主店</th><th>跟卖仓库</th><th>水印</th><th>Ozon Key</th><th>OSS</th><th>操作</th></tr>
+              <tr><th>名称</th><th>Client-Id</th><th>类型</th><th>跟卖主店</th><th>跟卖仓库</th><th>水印</th><th>Ozon Key</th><th>操作</th></tr>
             </thead>
             <tbody>
               {shops.map((shop) => (
@@ -200,7 +195,6 @@ export function SettingsPage({ settings, shops, onChanged }: Props) {
                   <td>{(shop.shopRole ?? "main") === "follower" ? shop.followWarehouseId ?? "未设置" : "-"}</td>
                   <td>{shop.watermarkPath ? "已设置" : "未设置"}</td>
                   <td>{shop.apiKeyStored ? "已保存" : "未保存"}</td>
-                  <td>{ossBucketLabel(shop, shops)}</td>
                   <td>
                     <div className="actions">
                       <button className="secondary-button" onClick={() => {
@@ -281,90 +275,10 @@ export function SettingsPage({ settings, shops, onChanged }: Props) {
         </div>
       </section> : null}
 
-      {section === "oss" ? <section className="panel">
-        <div className="panel-header">
-          <div>
-            <h2>OSS 上传</h2>
-            <p className="muted">用于批量上架时上传商品图片。可在保存店铺后测试上传。</p>
-          </div>
-          <button className="primary-button" onClick={saveShop}>保存店铺</button>
-        </div>
-        <div className="form-grid">
-          <div className="field">
-            <label>店铺名称</label>
-            <input value={shopDraft.name} onChange={(event) => setShopDraft({ ...shopDraft, name: event.target.value })} />
-          </div>
-          <div className="field">
-            <label>Client-Id</label>
-            <input value={shopDraft.clientId} onChange={(event) => setShopDraft({ ...shopDraft, clientId: event.target.value })} />
-          </div>
-          <div className="field">
-            <label>OSS AccessKeyId</label>
-            <input value={shopDraft.ossAccessKeyId} onChange={(event) => setShopDraft({ ...shopDraft, ossAccessKeyId: event.target.value })} />
-          </div>
-          <div className="field">
-            <label>OSS Secret</label>
-            <input type="password" value={shopDraft.ossAccessKeySecret} onChange={(event) => setShopDraft({ ...shopDraft, ossAccessKeySecret: event.target.value })} />
-          </div>
-          <div className="field">
-            <label>OSS Bucket</label>
-            <input value={shopDraft.ossBucket} onChange={(event) => setShopDraft({ ...shopDraft, ossBucket: event.target.value })} />
-          </div>
-          <div className="field">
-            <label>OSS Endpoint</label>
-            <input value={shopDraft.ossEndpoint} onChange={(event) => setShopDraft({ ...shopDraft, ossEndpoint: event.target.value })} />
-          </div>
-          <div className="field">
-            <label>OSS Public Domain</label>
-            <input value={shopDraft.ossPublicDomain} onChange={(event) => setShopDraft({ ...shopDraft, ossPublicDomain: event.target.value })} />
-          </div>
-        </div>
-        <div className="table-wrap" style={{ marginTop: 8 }}>
-          <table>
-            <thead><tr><th>店铺</th><th>Bucket</th><th>状态</th><th>操作</th></tr></thead>
-            <tbody>
-              {shops.map((shop) => (
-                <tr key={shop.id}>
-                  <td>{shop.name}</td>
-                  <td>{ossBucketLabel(shop, shops)}</td>
-                  <td>{ossStatusLabel(shop)}</td>
-                  <td>
-                    <button className="secondary-button" onClick={async () => {
-                      try {
-                        const url = await api.testOssUpload(shop.id);
-                        setMessage(`OSS 测试上传成功：${url}`);
-                      } catch (error) {
-                        setMessage(`OSS 测试上传失败：${error}`);
-                      }
-                    }}>测试上传</button>
-                  </td>
-                </tr>
-              ))}
-              {shops.length === 0 ? <tr><td colSpan={4} className="muted">暂无店铺。</td></tr> : null}
-            </tbody>
-          </table>
-        </div>
-      </section> : null}
-
     </div>
   );
 }
 
 function shopRoleLabel(shop: Shop): string {
   return (shop.shopRole ?? "main") === "follower" ? "跟卖店铺" : "主店";
-}
-
-function ossBucketLabel(shop: Shop, shops: Shop[]): string {
-  if ((shop.shopRole ?? "main") === "follower" && shop.followsShopId) {
-    const mainName = shops.find((item) => item.id === shop.followsShopId)?.name ?? shop.followsShopId;
-    return `复用 ${mainName}`;
-  }
-  return shop.ossBucket || "-";
-}
-
-function ossStatusLabel(shop: Shop): string {
-  if ((shop.shopRole ?? "main") === "follower" && shop.followsShopId) {
-    return "复用主店";
-  }
-  return shop.ossAccessKeyStored ? "Secret 已保存" : "Secret 未保存";
 }

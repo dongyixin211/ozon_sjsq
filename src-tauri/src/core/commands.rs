@@ -13,7 +13,6 @@ use crate::core::models::{
     ProviderSecretDraft, ProviderSecretStatus, Shop, ShopDraft, SkuFolderReport, SkuFolderRow,
     StoredOrderQuery, TemplateDraft, TemplateSummary, WarehouseOption,
 };
-use crate::core::oss::AliyunOssClient;
 use crate::core::ozon::{OzonSellerClient, OzonUploadQuota};
 use crate::core::secrets;
 use crate::core::{
@@ -676,7 +675,6 @@ pub fn start_batch_upload(
                 Ok(batch::RuntimeShopConfig {
                     shop,
                     ozon_api_key,
-                    oss_secret: None,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?
@@ -713,15 +711,7 @@ pub fn start_auto_listing(
             .map(|shop_id| {
                 let shop = db.get_shop(shop_id).map_err(to_string)?;
                 let ozon_api_key = db.shop_api_key(shop_id).map_err(to_string)?;
-                let (shop, oss_secret) = db
-                    .shop_with_effective_oss(shop_id)
-                    .map(|(effective_shop, secret)| (effective_shop, Some(secret)))
-                    .unwrap_or((shop, None));
-                Ok(batch::RuntimeShopConfig {
-                    shop,
-                    ozon_api_key,
-                    oss_secret,
-                })
+                Ok(batch::RuntimeShopConfig { shop, ozon_api_key })
             })
             .collect::<Result<Vec<_>, String>>()?;
         let cache_root = db
@@ -834,7 +824,6 @@ pub fn start_listing_image_repair(
                 Ok(batch::RuntimeShopConfig {
                     shop,
                     ozon_api_key,
-                    oss_secret: None,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?
@@ -978,7 +967,7 @@ pub fn preflight_batch_upload(
     request: BatchUploadRequest,
 ) -> Result<Vec<PreflightIssue>, String> {
     let mut issues = Vec::new();
-    let shops = shops_for_preflight(&state, &request.shop_ids, false, &mut issues)?;
+    let shops = shops_for_preflight(&state, &request.shop_ids, &mut issues)?;
     check_excel_and_images(
         &request.excel_path,
         &request.portrait_root,
@@ -1154,7 +1143,6 @@ pub async fn preflight_listed_update(
     let shops = shops_for_preflight(
         &state,
         std::slice::from_ref(&request.shop_id),
-        false,
         &mut issues,
     )?;
     if let Some(category) = request.category_update.as_ref() {
@@ -1181,6 +1169,20 @@ pub async fn preflight_listed_update(
                 request.max_items,
                 &mut issues,
             );
+        }
+    }
+    if request.update_images {
+        if let Err(error) = batch::CloudListingImageUploader::new(
+            request.cloud_api_base_url.as_deref().unwrap_or_default(),
+            request.cloud_auth_token.as_deref().unwrap_or_default(),
+        ) {
+            issues.push(issue(
+                "error",
+                "平台统一 OSS",
+                &error.to_string(),
+                "重新登录",
+                "subscription",
+            ));
         }
     }
     if !update_selected {
@@ -1243,8 +1245,8 @@ pub async fn preflight_listed_update(
                             ));
                         }
                     }
-                }
             }
+                }
             Err(error) => issues.push(issue(
                 "error",
                 "Ozon",
@@ -1261,40 +1263,17 @@ pub async fn preflight_listed_update(
 }
 
 #[tauri::command]
-pub async fn test_oss_upload(
-    state: State<'_, AppState>,
-    shop_id: String,
-) -> Result<String, String> {
-    let runtime = {
-        let db = state
-            .db
-            .lock()
-            .map_err(|_| "数据库状态锁定失败".to_string())?;
-        db.shop_with_effective_oss(&shop_id).map_err(to_string)?
-    };
-    let client = AliyunOssClient::new(
-        runtime.0.oss_access_key_id.unwrap_or_default(),
-        runtime.1,
-        runtime.0.oss_bucket.unwrap_or_default(),
-        runtime.0.oss_endpoint.unwrap_or_default(),
-        runtime.0.oss_public_domain.unwrap_or_default(),
-    )
-    .map_err(to_string)?;
-    client
-        .put_object(
-            &format!("healthcheck/{}.txt", chrono::Utc::now().timestamp()),
-            b"ozon-sjsq oss check".to_vec(),
-            "text/plain",
-        )
-        .await
-        .map_err(to_string)
-}
-
-#[tauri::command]
 pub fn start_listed_update(
     state: State<'_, AppState>,
     request: ListedUpdateRequest,
 ) -> Result<JobSummary, String> {
+    if request.update_images {
+        batch::CloudListingImageUploader::new(
+            request.cloud_api_base_url.as_deref().unwrap_or_default(),
+            request.cloud_auth_token.as_deref().unwrap_or_default(),
+        )
+        .map_err(to_string)?;
+    }
     let runtime = {
         let db = state
             .db
@@ -1302,15 +1281,7 @@ pub fn start_listed_update(
             .map_err(|_| "数据库状态锁定失败".to_string())?;
         let shop = db.get_shop(&request.shop_id).map_err(to_string)?;
         let ozon_api_key = db.shop_api_key(&request.shop_id).map_err(to_string)?;
-        let (shop, oss_secret) = db
-            .shop_with_effective_oss(&request.shop_id)
-            .map(|(effective_shop, secret)| (effective_shop, Some(secret)))
-            .unwrap_or((shop, None));
-        batch::RuntimeShopConfig {
-            shop,
-            ozon_api_key,
-            oss_secret,
-        }
+        batch::RuntimeShopConfig { shop, ozon_api_key }
     };
     let task_title = listed_update_job_title(&request, &runtime.shop.name);
     let task_input = listed_update_job_input(&request, &runtime.shop.name);
@@ -1923,11 +1894,18 @@ pub fn start_follow_sync(
     state: State<'_, AppState>,
     shop_id: String,
     price_multiplier: Option<f64>,
+    cloud_api_base_url: String,
+    cloud_auth_token: Option<String>,
 ) -> Result<JobSummary, String> {
     if shop_id.trim().is_empty() {
         return Err("请先选择店铺".into());
     }
     let price_multiplier = validate_follow_price_multiplier(price_multiplier)?;
+    batch::CloudListingImageUploader::new(
+        &cloud_api_base_url,
+        cloud_auth_token.as_deref().unwrap_or_default(),
+    )
+    .map_err(to_string)?;
     let pairs = {
         let db = state
             .db
@@ -1946,6 +1924,8 @@ pub fn start_follow_sync(
         job_id,
         pairs,
         price_multiplier,
+        cloud_api_base_url,
+        cloud_auth_token,
     ));
     Ok(job)
 }
@@ -1957,6 +1937,13 @@ pub fn start_follow_automation(
 ) -> Result<JobSummary, String> {
     if request.shop_id.trim().is_empty() {
         return Err("请先选择店铺".into());
+    }
+    if request.auto_follow_sync {
+        batch::CloudListingImageUploader::new(
+            request.cloud_api_base_url.as_deref().unwrap_or_default(),
+            request.cloud_auth_token.as_deref().unwrap_or_default(),
+        )
+        .map_err(to_string)?;
     }
     let pairs = {
         let db = state
@@ -2043,7 +2030,6 @@ pub fn start_listing_maintenance(
             batch::RuntimeShopConfig {
                 shop,
                 ozon_api_key,
-                oss_secret: None,
             },
             effective_request,
         )
@@ -2077,12 +2063,9 @@ fn follow_pairs_for_shop(
         .cloned()
         .ok_or_else(|| "未找到店铺".to_string())?;
     let runtime_for = |shop: &Shop| -> Result<follow::RuntimeOzonShop, String> {
-        let (effective_shop, oss_secret) =
-            db.shop_with_effective_oss(&shop.id).map_err(to_string)?;
         Ok(follow::RuntimeOzonShop {
-            shop: effective_shop,
+            shop: shop.clone(),
             ozon_api_key: db.shop_api_key(&shop.id).map_err(to_string)?,
-            oss_secret: (!oss_secret.is_empty()).then_some(oss_secret),
         })
     };
 
@@ -2718,7 +2701,6 @@ fn provider_secret_for_models(provider: &str) -> Result<String, anyhow::Error> {
 fn shops_for_preflight(
     state: &State<'_, AppState>,
     shop_ids: &[String],
-    require_oss: bool,
     issues: &mut Vec<PreflightIssue>,
 ) -> Result<Vec<(Shop, String)>, String> {
     if shop_ids.is_empty() {
@@ -2742,19 +2724,7 @@ fn shops_for_preflight(
                         "ozon",
                     )),
                 }
-                if require_oss {
-                    let missing_oss = db.shop_with_effective_oss(shop_id).is_err();
-                    if missing_oss {
-                        issues.push(issue(
-                            "error",
-                            &shop.name,
-                            "OSS 配置不完整，请先在主店配置 OSS",
-                            "去店铺管理",
-                            "ozon",
-                        ));
-                    }
                 }
-            }
             Err(error) => issues.push(issue(
                 "error",
                 "店铺",
@@ -2921,6 +2891,7 @@ fn check_excel_and_images(
         ));
     }
 }
+
 
 fn update_requires_full_excel(request: &ListedUpdateRequest) -> bool {
     request.update_title || request.update_description || request.update_rich_json

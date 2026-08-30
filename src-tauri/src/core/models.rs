@@ -465,6 +465,10 @@ pub struct ListingImageRepairRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListedUpdateRequest {
+    #[serde(default)]
+    pub cloud_api_base_url: Option<String>,
+    #[serde(default)]
+    pub cloud_auth_token: Option<String>,
     pub shop_id: String,
     pub portrait_root: String,
     pub excel_path: String,
@@ -600,6 +604,10 @@ pub struct OrderPostingRow {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FollowAutomationRequest {
+    #[serde(default)]
+    pub cloud_api_base_url: Option<String>,
+    #[serde(default)]
+    pub cloud_auth_token: Option<String>,
     pub shop_id: String,
     pub interval_minutes: i64,
     pub max_follow_items: Option<i64>,

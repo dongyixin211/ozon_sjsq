@@ -74,24 +74,6 @@ pub fn build_oss_folder(shop_id: &str, sku: &str) -> Result<String> {
     ))
 }
 
-pub fn build_oss_object_key(shop_id: &str, sku: &str, image_name: &str) -> Result<String> {
-    let folder = build_oss_folder(shop_id, sku)?;
-    let safe_name = Path::new(image_name)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("image.jpg")
-        .trim()
-        .replace(['/', '\\'], "_");
-    Ok(format!(
-        "{folder}/{}",
-        if safe_name.is_empty() {
-            "image.jpg"
-        } else {
-            &safe_name
-        }
-    ))
-}
-
 pub fn list_sku_images(folder: &Path) -> Result<Vec<PathBuf>> {
     let mut images = folder
         .read_dir()
@@ -196,7 +178,13 @@ pub fn build_import_item(input: ImportPreviewInput) -> Value {
     replace_rich_json(&mut item, input.rich_json.as_deref(), &input.image_urls);
     merge_video_links(&mut item, &input.video_links, &input.offer_id);
     move_template_video_to_attributes(&mut item, &input.offer_id);
+    let supports_color_image = input.template_product.get("color_image").is_some_and(Value::is_string);
     sanitize_import_item(&mut item);
+    if supports_color_image {
+        if let Some(primary) = input.image_urls.first() {
+            item.insert("color_image".into(), json!(primary));
+        }
+    }
     normalize_import_payload(&mut item);
     Value::Object(item)
 }
@@ -928,13 +916,6 @@ fn extract_video_name(item: &Map<String, Value>, offer_id: &str) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn oss_key_keeps_shop_and_sku() {
-        assert_eq!(
-            build_oss_object_key("123", "SKU/1", "../a.jpg").unwrap(),
-            "123/SKU_1/a.jpg"
-        );
-    }
 
     #[test]
     fn import_item_sets_core_fields() {
@@ -1001,7 +982,7 @@ mod tests {
             "https://new/1.jpg"
         );
         assert!(item.get("product_id").is_none());
-        assert!(item.get("color_image").is_none());
+        assert_eq!(item["color_image"], "https://new/1.jpg");
         assert!(item.get("status").is_none());
         assert!(item.get("unknown_from_info").is_none());
     }
@@ -1020,6 +1001,23 @@ mod tests {
             content_description("Row description", &template),
             "Row description".to_string()
         );
+    }
+
+    #[test]
+    fn sets_color_image_for_supported_template() {
+        let item = build_import_item(ImportPreviewInput {
+            template_product: json!({ "color_image": "", "currency_code": "RUB" }),
+            offer_id: "SKU001".into(),
+            title: "Title".into(),
+            product_color: String::new(),
+            product_color_dictionary_values: Vec::new(),
+            color_name: String::new(),
+            description: "Desc".into(),
+            image_urls: vec!["https://cdn/first.jpg".into(), "https://cdn/second.jpg".into()],
+            video_links: vec![],
+            rich_json: None,
+        });
+        assert_eq!(item["color_image"], "https://cdn/first.jpg");
     }
 
     #[test]

@@ -213,6 +213,14 @@ async function callLocalAssistant<T>(
   }
 }
 
+function withPlatformUploadContext<T extends { cloudApiBaseUrl?: string; cloudAuthToken?: string }>(request: T): T {
+  return {
+    ...request,
+    cloudApiBaseUrl: request.cloudApiBaseUrl || defaultSettings.cloudApiBaseUrl,
+    cloudAuthToken: getCloudToken() || request.cloudAuthToken,
+  };
+}
+
 function withCloudAuthToken(command: string, args?: Record<string, unknown>) {
   const nextArgs = { ...(args ?? {}) };
   if (
@@ -354,8 +362,6 @@ export const api = {
     call<unknown>("test_ozon_connection", { shopId }, () => ({ result: { items: [] }, mock: true })),
   getShopUploadQuota: (shopId: string) =>
     call<OzonUploadQuota>("get_shop_upload_quota", { shopId }),
-  testOssUpload: (shopId: string) =>
-    call<string>("test_oss_upload", { shopId }, () => `https://example.com/healthcheck/${shopId}.txt`),
   getDeviceFingerprint: () =>
     call<string>("get_device_fingerprint", undefined, () => `browser-${window.navigator.userAgent}`),
   listOzonProducts: (shopId: string, visibility?: string, limit?: number) =>
@@ -593,7 +599,7 @@ export const api = {
       updatedAt: new Date().toISOString(),
     })),
   startListedUpdate: (request: ListedUpdateRequest) =>
-    call<JobSummary>("start_listed_update", { request }, () => ({
+    call<JobSummary>("start_listed_update", { request: withPlatformUploadContext(request) }, () => ({
       id: crypto.randomUUID(),
       kind: "listed_update",
       title: request.categoryUpdate ? "按类目更新已上架商品视频" : "按货号更新已上架商品",
@@ -732,7 +738,12 @@ export const api = {
       }),
     ),
   startFollowSync: (shopId: string, priceMultiplier: number) =>
-    call<JobSummary>("start_follow_sync", { shopId, priceMultiplier }, () => ({
+    call<JobSummary>("start_follow_sync", {
+      shopId,
+      priceMultiplier,
+      cloudApiBaseUrl: defaultSettings.cloudApiBaseUrl,
+      cloudAuthToken: getCloudToken() || undefined,
+    }, () => ({
       id: crypto.randomUUID(),
       kind: "follow_sync",
       title: "跟卖商品同步",
@@ -743,7 +754,7 @@ export const api = {
       updatedAt: new Date().toISOString(),
     })),
   startFollowAutomation: (request: FollowAutomationRequest) =>
-    call<JobSummary>("start_follow_automation", { request }, () => ({
+    call<JobSummary>("start_follow_automation", { request: withPlatformUploadContext(request) }, () => ({
       id: crypto.randomUUID(),
       kind: "follow_automation",
       title: "跟卖自动化",
@@ -822,7 +833,7 @@ export const api = {
       { level: "info", scope: "预检查", message: "浏览器预览模式：桌面端会检查店铺、OSS、Excel 和 SKU 图片匹配。" },
     ]),
   preflightListedUpdate: (request: ListedUpdateRequest) =>
-    call<PreflightIssue[]>("preflight_listed_update", { request }, () => [
+    call<PreflightIssue[]>("preflight_listed_update", { request: withPlatformUploadContext(request) }, () => [
       {
         level: "info",
         scope: "预检查",

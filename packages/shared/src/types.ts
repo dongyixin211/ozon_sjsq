@@ -784,6 +784,8 @@ export interface ListingImageRepairRequest {
 }
 
 export interface ListedUpdateRequest {
+  cloudApiBaseUrl?: string;
+  cloudAuthToken?: string;
   shopId: string;
   portraitRoot: string;
   excelPath: string;
@@ -806,6 +808,8 @@ export interface ListedCategoryUpdateTarget {
 }
 
 export interface FollowAutomationRequest {
+  cloudApiBaseUrl?: string;
+  cloudAuthToken?: string;
   shopId: string;
   intervalMinutes: number;
   maxFollowItems?: number;

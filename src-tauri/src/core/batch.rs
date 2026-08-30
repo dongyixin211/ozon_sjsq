@@ -1,5 +1,5 @@
 use crate::core::business::{
-    self, build_oss_object_key, extract_image_urls, extract_task_id, list_sku_images,
+    self, extract_image_urls, extract_task_id, list_sku_images,
 };
 use crate::core::excel::{
     read_content_rows, write_batch_results, write_status_to_source_excel, BatchResultRow,
@@ -11,7 +11,6 @@ use crate::core::models::{
     AttributeDictionaryValue, BatchUploadRequest, ImportPreviewInput, JobStatus,
     ListedUpdateRequest, Shop,
 };
-use crate::core::oss::AliyunOssClient;
 use crate::core::ozon::{extract_items, OzonSellerClient};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -24,7 +23,6 @@ use tokio::time::{sleep, Duration};
 pub struct RuntimeShopConfig {
     pub shop: Shop,
     pub ozon_api_key: String,
-    pub oss_secret: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -46,14 +44,14 @@ struct LegacyCompleteResponse {
 }
 
 #[derive(Clone)]
-struct CloudListingImageUploader {
+pub(crate) struct CloudListingImageUploader {
     client: reqwest::Client,
     base_url: String,
     token: String,
 }
 
 impl CloudListingImageUploader {
-    fn new(base_url: &str, token: &str) -> Result<Self> {
+    pub(crate) fn new(base_url: &str, token: &str) -> Result<Self> {
         let base_url = base_url.trim().trim_end_matches('/').to_string();
         let token = token.trim().to_string();
         if base_url.is_empty() || token.is_empty() {
@@ -69,7 +67,7 @@ impl CloudListingImageUploader {
         })
     }
 
-    async fn upload_file(&self, path: &Path, sku: &str, filename: &str) -> Result<String> {
+    pub(crate) async fn upload_file(&self, path: &Path, sku: &str, filename: &str) -> Result<String> {
         let bytes = tokio::fs::read(path)
             .await
             .with_context(|| format!("读取上传图片失败：{}", path.display()))?;
@@ -763,8 +761,11 @@ async fn listed_update_inner(
     if request.update_video && clean_links(&request.template_video_links).is_empty() {
         anyhow::bail!("更新视频时请至少填写一个 http/https 视频链接");
     }
-    let oss = if request.update_images {
-        Some(oss_client(&runtime)?)
+    let uploader = if request.update_images {
+        Some(CloudListingImageUploader::new(
+            request.cloud_api_base_url.as_deref().unwrap_or_default(),
+            request.cloud_auth_token.as_deref().unwrap_or_default(),
+        )?)
     } else {
         None
     };
@@ -784,12 +785,11 @@ async fn listed_update_inner(
             }
         };
         let image_urls = if request.update_images {
-            let oss = oss.as_ref().context("缺少 OSS 配置")?;
+            let uploader = uploader.as_ref().context("缺少平台统一 OSS 上传器")?;
             match upload_sku_images(
                 jobs,
                 job_id,
-                oss,
-                &runtime.shop.client_id,
+                uploader,
                 &portrait_root,
                 &row.sku,
             )
@@ -1019,8 +1019,7 @@ fn listed_update_result_path(
 async fn upload_sku_images(
     jobs: &JobRegistry,
     job_id: &str,
-    oss: &AliyunOssClient,
-    client_id: &str,
+    uploader: &CloudListingImageUploader,
     portrait_root: &Path,
     sku: &str,
 ) -> Result<Vec<String>> {
@@ -1031,9 +1030,8 @@ async fn upload_sku_images(
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("image.jpg");
-        let object_key = build_oss_object_key(client_id, sku, filename)?;
-        jobs.log(job_id, "info", &format!("{sku} 上传 OSS: {object_key}"));
-        urls.push(oss.upload_file(&image, &object_key).await?);
+        jobs.log(job_id, "info", &format!("{sku} 上传图片到平台统一 OSS: {filename}"));
+        urls.push(uploader.upload_file(&image, sku, filename).await?);
     }
     Ok(urls)
 }
@@ -1323,16 +1321,6 @@ fn preferred_option_name(token: &str) -> &'static str {
         "multicolor" => "разноцветный",
         _ => "",
     }
-}
-
-fn oss_client(runtime: &RuntimeShopConfig) -> Result<AliyunOssClient> {
-    AliyunOssClient::new(
-        runtime.shop.oss_access_key_id.clone().unwrap_or_default(),
-        runtime.oss_secret.clone().unwrap_or_default(),
-        runtime.shop.oss_bucket.clone().unwrap_or_default(),
-        runtime.shop.oss_endpoint.clone().unwrap_or_default(),
-        runtime.shop.oss_public_domain.clone().unwrap_or_default(),
-    )
 }
 
 fn clean_links(values: &[String]) -> Vec<String> {
