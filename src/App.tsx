@@ -27,6 +27,7 @@ import {
 import { DashboardPage } from "./features/dashboard/DashboardPage";
 import { MaterialsPage } from "./features/materials/MaterialsPage";
 import { OzonPage } from "./features/ozon/OzonPage";
+import { MultiVariantListingPage } from "./features/variant-listing/MultiVariantListingPage";
 import { OrdersPage } from "./features/orders/OrdersPage";
 import { JobsPage } from "./features/jobs/JobsPage";
 import { CloudPage } from "./features/cloud/CloudPage";
@@ -382,6 +383,7 @@ function WorkspaceApp() {
             onHeaderChange={setPageHeaderExtra}
           />
         )}
+        {page === "multiVariantListing" && settings && <MultiVariantListingPage shops={shops} settings={settings} onChanged={refresh} />}
         {page === "orders" && settings && <OrdersPage shops={shops} settings={settings} onChanged={refresh} onNavigate={navigate} />}
         {page === "jobs" && <JobsPage jobs={jobs} selectedJobId={selectedJobId} cloudApiBaseUrl={settings.cloudApiBaseUrl} onChanged={refresh} />}
         {currentImageMode && settings && <CloudPage shops={shops} settings={settings} mode={currentImageMode} onNavigate={navigate} onChanged={refresh} />}

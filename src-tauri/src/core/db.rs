@@ -1394,6 +1394,7 @@ fn parse_job_kind(value: &str) -> JobKind {
         "auto_listing" => JobKind::AutoListing,
         "gallery_upload" => JobKind::GalleryUpload,
         "batch_upload" => JobKind::BatchUpload,
+        "multi_variant_batch_upload" => JobKind::MultiVariantBatchUpload,
         "listing_image_repair" => JobKind::ListingImageRepair,
         "listed_update" => JobKind::ListedUpdate,
         "follow_sync" => JobKind::FollowSync,
@@ -1416,6 +1417,7 @@ fn job_kind_to_str(value: JobKind) -> &'static str {
         JobKind::AutoListing => "auto_listing",
         JobKind::GalleryUpload => "gallery_upload",
         JobKind::BatchUpload => "batch_upload",
+        JobKind::MultiVariantBatchUpload => "multi_variant_batch_upload",
         JobKind::ListingImageRepair => "listing_image_repair",
         JobKind::ListedUpdate => "listed_update",
         JobKind::FollowSync => "follow_sync",
@@ -1490,6 +1492,7 @@ mod tests {
                     action_price: "26".into(),
                     action_stock: 50,
                     unit_cost: Some(16.0),
+                    price_overrides: Vec::new(),
                 }],
                 enabled: true,
             })

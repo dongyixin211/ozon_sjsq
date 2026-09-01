@@ -1,6 +1,6 @@
 {
   "name": "ozon-sjsq",
-  "version": "0.3.61",
+  "version": "0.3.63",
   "private": true,
   "type": "module",
   "scripts": {
@@ -37,4 +37,3 @@
     "vitest": "^2.1.5"
   }
 }
-

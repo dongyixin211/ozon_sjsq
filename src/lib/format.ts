@@ -21,6 +21,7 @@ export function statusText(status: string): string {
 
 export function jobKindText(kind: string): string {
   const labels: Record<string, string> = {
+    multi_variant_batch_upload: "多变体批量上架",
     materials: "素材生成",
     scene_local: "本地场景",
     scene_ai: "AI 场景",

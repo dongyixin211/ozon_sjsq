@@ -226,6 +226,19 @@ export async function adminRoutes(app) {
   return { ok: true, user: result.rows[0] };
 });
 
+app.post("/admin/users/:userId/reset-password", { preHandler: requireAdminSession }, async (request) => {
+  const { userId } = z.object({ userId: z.string().uuid() }).parse(request.params);
+  const passwordHash = await bcrypt.hash("123456", 12);
+  const result = await withTransaction(async (client) => {
+    const updated = await client.query("UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2 RETURNING id, phone", [passwordHash, userId]);
+    if (!updated.rows[0]) throw new AppError(404, "USER_NOT_FOUND", "user not found");
+    await client.query("UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [userId]);
+    await client.query("INSERT INTO admin_audit_logs (admin_id, action, target_user_id, new_value) VALUES ($1, 'password_reset', $2, $3)", [request.currentAdmin?.userId ?? null, userId, "管理员重置为默认密码"]);
+    return updated.rows[0];
+  });
+  return { ok: true, user: result, reset: true };
+});
+
 app.post("/admin/users/:userId/restore", { preHandler: requireAdminSession }, async (request) => {
   const { userId } = z.object({ userId: z.string().uuid() }).parse(request.params);
   const result = await pool.query("UPDATE users SET deleted_at = NULL, deleted_by = NULL, updated_at = now() WHERE id = $1 AND deleted_at IS NOT NULL RETURNING id, deleted_at, deleted_by", [userId]);

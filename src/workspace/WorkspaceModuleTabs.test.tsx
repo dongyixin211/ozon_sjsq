@@ -87,12 +87,13 @@ describe("WorkspaceModuleTabs", () => {
 
     const tabs = screen.getByRole("tablist", { name: "上架页面" });
     const listingTabs = within(tabs).getAllByRole("tab");
-    expect(listingTabs).toHaveLength(2);
+    expect(listingTabs).toHaveLength(3);
 
     fireEvent.click(listingTabs[1]);
 
     expect(onNavigate).toHaveBeenCalledOnce();
     expect(onNavigate).toHaveBeenCalledWith("autoListingPlans");
+    expect(within(tabs).getByRole("tab", { name: "多变体上架" })).toBeTruthy();
   });
 
   it("does not render tabs for a single-page module", () => {

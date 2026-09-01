@@ -10,6 +10,7 @@ vi.mock("../../lib/api", () => ({
     listOrderPostings: vi.fn(),
     shipOrderPosting: vi.fn(),
     saveShopSellerCookie: vi.fn(),
+    saveBaiduCookie: vi.fn(),
     reserveOrderShippingLabels: vi.fn().mockResolvedValue(undefined),
     downloadOrderShippingLabels: vi.fn().mockResolvedValue(undefined),
     startOrderDocuments: vi.fn().mockResolvedValue({ id: "order-job", kind: "order_documents", title: "订单文件下载", status: "queued", progress: 0, createdAt: "2026-07-27T00:00:00.000Z", updatedAt: "2026-07-27T00:00:00.000Z" }),
@@ -111,6 +112,8 @@ describe("OrdersPage", () => {
     window.localStorage.clear();
     vi.mocked(api.listSavedOrderPostings).mockReset().mockResolvedValue([]);
     vi.mocked(api.listOrderPostings).mockReset();
+    vi.mocked(api.shipOrderPosting).mockReset();
+    vi.mocked(api.saveBaiduCookie).mockReset().mockResolvedValue({ ...settings, baiduCookie: "" });
     vi.mocked(api.reserveOrderShippingLabels).mockReset().mockResolvedValue(undefined);
     vi.mocked(api.downloadOrderShippingLabels).mockReset().mockResolvedValue(undefined);
     vi.mocked(api.startOrderDocuments).mockReset().mockResolvedValue(orderJob);
@@ -399,6 +402,39 @@ describe("OrdersPage", () => {
     expect(image.getAttribute("src")).toBe("https://cdn.example.test/main.jpg");
   });
 
+  it("ships selected awaiting-packaging orders and keeps failed or skipped rows selected", async () => {
+    const rows = [
+      order("ship-success", "awaiting_packaging"),
+      order("ship-failure", "awaiting_packaging"),
+      order("ship-skipped", "delivered"),
+    ];
+    vi.mocked(api.listSavedOrderPostings).mockResolvedValue(rows);
+    vi.mocked(api.shipOrderPosting).mockImplementation(async (_shopId, postingNumber) => {
+      if (postingNumber === "ship-failure") throw new Error("Ozon rejected shipment");
+      return { ...rows[0], postingNumber, status: "awaiting_deliver" };
+    });
+
+    render(<OrdersPage shops={[shop("shop-a", "主店")]} settings={settings} onChanged={vi.fn()} onNavigate={vi.fn()} />);
+
+    expect(await screen.findByText("ship-success")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "全选" }));
+    fireEvent.click(screen.getByRole("button", { name: /批量备货 \(2\)/ }));
+
+    await waitFor(() => expect(api.shipOrderPosting).toHaveBeenCalledTimes(2));
+    expect(api.shipOrderPosting).toHaveBeenNthCalledWith(1, "shop-a", "ship-success");
+    expect(api.shipOrderPosting).toHaveBeenNthCalledWith(2, "shop-a", "ship-failure");
+    expect(await screen.findByText("批量备货完成：成功 1，失败 1，跳过 1。")).toBeTruthy();
+    expect(screen.getByText(/Ozon rejected shipment/)).toBeTruthy();
+
+    const successRow = screen.getByText("ship-success").closest("tr")!;
+    const failureRow = screen.getByText("ship-failure").closest("tr")!;
+    const skippedRow = screen.getByText("ship-skipped").closest("tr")!;
+    expect((successRow.querySelector("input[type='checkbox']") as HTMLInputElement).checked).toBe(false);
+    expect((failureRow.querySelector("input[type='checkbox']") as HTMLInputElement).checked).toBe(true);
+    expect((skippedRow.querySelector("input[type='checkbox']") as HTMLInputElement).checked).toBe(true);
+    expect(successRow.textContent).toContain("等待发运");
+  });
+
   it("maps one unique logistics PDF to each selected order before downloading", async () => {
     window.localStorage.setItem(draftKey, JSON.stringify({ orderOutputRoot: "E:\\orders" }));
     vi.mocked(api.listSavedOrderPostings).mockResolvedValueOnce([{
@@ -576,6 +612,30 @@ describe("OrdersPage", () => {
     expect(onNavigate).toHaveBeenCalledWith("jobs");
   });
 
+  it("persists the Baidu cookie only when the save button is clicked", async () => {
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(api.saveBaiduCookie).mockResolvedValue({ ...settings, baiduCookie: "BDUSS=new-token; STOKEN=other" });
+
+    render(
+      <OrdersPage
+        shops={[shop("shop-a", "主店")]}
+        settings={{ ...settings, baiduCookie: "BDUSS=old-token" }}
+        onChanged={onChanged}
+        onNavigate={vi.fn()}
+      />,
+    );
+
+    const input = screen.getByPlaceholderText(/BDUSS/) as HTMLTextAreaElement;
+    expect(input.value).toBe("BDUSS=old-token");
+    fireEvent.change(input, { target: { value: "  BDUSS=new-token; STOKEN=other  " } });
+
+    expect(api.saveBaiduCookie).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "保存 Cookie" }));
+
+    await waitFor(() => expect(api.saveBaiduCookie).toHaveBeenCalledWith("BDUSS=new-token; STOKEN=other"));
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("百度网盘 Cookie 已保存，后续下载将一直使用此 Cookie。")).toBeTruthy();
+  });
 });
 
 

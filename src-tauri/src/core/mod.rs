@@ -25,3 +25,4 @@ pub mod ozon;
 pub mod ozon_seller_web;
 pub mod product_catalog;
 pub mod secrets;
+pub mod variant_listing;

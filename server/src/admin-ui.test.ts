@@ -61,7 +61,8 @@ test("admin overview binds period values and exposes user resource metrics", () 
   assert.match(html, /value="today"/);
   assert.match(html, /id="statOssBytes"/);
   assert.match(html, /id="statOssPeriodBytes"/);
-  assert.match(html, /id="userResourceStatsBody"/);  assert.match(html, /<th>用户<\/th><th>订单量<\/th><th>销售额<\/th><th>店铺数<\/th><th>上架商品<\/th><th>当前 OSS<\/th><th>周期 OSS<\/th><th>最近出单<\/th>/);
+  assert.match(html, /id="userResourceStatsBody"/);
+  assert.match(html, /<th>用户<\/th><th>订单量<\/th><th>销售额<\/th><th>预计利润<\/th><th>实际利润<\/th><th>店铺数<\/th><th>上架商品<\/th><th>当前 OSS<\/th><th>周期 OSS<\/th><th>最近出单<\/th>/);
   assert.match(html, /<h2>用户资源统计<\/h2>/);
   assert.match(html, /<th>用户<\/th><th>店铺数<\/th><th>上架商品<\/th><th>当前 OSS<\/th><th>周期 OSS<\/th>/);
   assert.doesNotMatch(html, /<th>User<\/th>|<th>Orders<\/th>|<th>Sales<\/th>|<th>Listed Products<\/th>/);

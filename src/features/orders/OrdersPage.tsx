@@ -1,4 +1,4 @@
-import { Download, PackageCheck, RefreshCw, Search, Truck } from "lucide-react";
+import { Download, PackageCheck, RefreshCw, Save, Search, Truck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppSettings, OrderPostingRow, OrderShippingLabelAssignment, Shop } from "@shared/types";
 import { api } from "../../lib/api";
@@ -114,6 +114,8 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
   const [summaryRows, setSummaryRows] = useState<OrderPostingRow[]>([]);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [shippingPostingKey, setShippingPostingKey] = useState("");
+  const [bulkShipping, setBulkShipping] = useState(false);
+  const [bulkShippingProgress, setBulkShippingProgress] = useState("");
   const [shippingLabelRows, setShippingLabelRows] = useState<OrderPostingRow[]>([]);
   const [shippingLabelText, setShippingLabelText] = useState("");
   const [shippingLabelError, setShippingLabelError] = useState("");
@@ -123,6 +125,8 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
   const [manualOrdersText, setManualOrdersText] = useState("");
   const [downloadMaterials, setDownloadMaterials] = useState(savedOrderDraft.downloadMaterials ?? false);
   const [baiduCookie, setBaiduCookie] = useState(settings.baiduCookie);
+  const [savedBaiduCookie, setSavedBaiduCookie] = useState(settings.baiduCookie.trim());
+  const [savingBaiduCookie, setSavingBaiduCookie] = useState(false);
   const [baiduSearchDir, setBaiduSearchDir] = useState(savedOrderDraft.baiduSearchDir ?? "/");
   const [baiduRecursive, setBaiduRecursive] = useState(savedOrderDraft.baiduRecursive ?? true);
   const [message, setMessage] = useState("");
@@ -150,6 +154,11 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
   useEffect(() => {
     loadSavedOrders().catch((error) => setResult(readableError(error)));
   }, []);
+
+  useEffect(() => {
+    setBaiduCookie(settings.baiduCookie);
+    setSavedBaiduCookie(settings.baiduCookie.trim());
+  }, [settings.baiduCookie]);
 
   useEffect(() => {
     if (activeShops.length === 0) return undefined;
@@ -206,6 +215,7 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
     [rows, statusFilter],
   );
   const selectedRows = visibleRows.filter((row) => selectedKeys.includes(rowKey(row)));
+  const selectedShippableRows = selectedRows.filter((row) => row.status === "awaiting_packaging" && row.shopId);
   const statusCounts = useMemo(() => countByStatus(summaryRows), [summaryRows]);
   const totals = useMemo(() => summarizeOrders(visibleRows), [visibleRows]);
   const selectedTotals = useMemo(() => summarizeOrders(selectedRows), [selectedRows]);
@@ -382,6 +392,22 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
     }
   };
 
+  const persistBaiduCookie = async () => {
+    setSavingBaiduCookie(true);
+    setResult("");
+    try {
+      const saved = await api.saveBaiduCookie(baiduCookie.trim());
+      setBaiduCookie(saved.baiduCookie);
+      setSavedBaiduCookie(saved.baiduCookie);
+      await onChanged();
+      setMessage("百度网盘 Cookie 已保存，后续下载将一直使用此 Cookie。");
+    } catch (error) {
+      setResult(readableError(error));
+    } finally {
+      setSavingBaiduCookie(false);
+    }
+  };
+
   const shipOrder = async (row: OrderPostingRow) => {
     if (!row.shopId) throw new Error("该订单缺少店铺 ID，无法备货");
     const key = rowKey(row);
@@ -395,6 +421,42 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
       setResult(readableError(error));
     } finally {
       setShippingPostingKey("");
+    }
+  };
+
+  const shipSelectedOrders = async () => {
+    const targets = selectedRows.filter((row) => row.status === "awaiting_packaging" && row.shopId);
+    const skipped = selectedRows.filter((row) => row.status !== "awaiting_packaging" || !row.shopId);
+    if (targets.length === 0) {
+      setResult("勾选的订单中没有可备货订单。只有等待备货且包含店铺信息的订单可以提交。");
+      return;
+    }
+    setBulkShipping(true);
+    setResult("");
+    const succeededKeys = new Set<string>();
+    const failures: string[] = [];
+    try {
+      for (let index = 0; index < targets.length; index += 1) {
+        const row = targets[index];
+        const key = rowKey(row);
+        setBulkShippingProgress(`备货中 ${index + 1}/${targets.length}`);
+        try {
+          const updated = await api.shipOrderPosting(row.shopId!, row.postingNumber);
+          succeededKeys.add(key);
+          setRows((current) => sortRows(current.map((item) => rowKey(item) === key ? updated : item)));
+        } catch (error) {
+          failures.push(`${row.postingNumber}：${readableError(error)}`);
+        }
+      }
+      setSelectedKeys((current) => current.filter((key) => !succeededKeys.has(key)));
+      setMessage(`批量备货完成：成功 ${succeededKeys.size}，失败 ${failures.length}，跳过 ${skipped.length}。`);
+      setResult([
+        failures.length > 0 ? `失败：\n${failures.join("\n")}` : "",
+        skipped.length > 0 ? `跳过：\n${skipped.map((row) => `${row.postingNumber}：状态为${statusText(row.status)}`).join("\n")}` : "",
+      ].filter(Boolean).join("\n\n"));
+    } finally {
+      setBulkShipping(false);
+      setBulkShippingProgress("");
     }
   };
 
@@ -530,6 +592,9 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
             </button>
             <button className="primary-button" onClick={() => syncOrders().catch((error) => setResult(readableError(error)))} disabled={loading}>
               <RefreshCw size={15} className={loading ? "spin-icon" : undefined} /> 同步 Ozon 订单
+            </button>
+            <button className="primary-button" onClick={() => shipSelectedOrders()} disabled={selectedShippableRows.length === 0 || bulkShipping}>
+              <PackageCheck size={15} className={bulkShipping ? "spin-icon" : undefined} /> {bulkShipping ? bulkShippingProgress : `批量备货 (${selectedShippableRows.length})`}
             </button>
             <button className="secondary-button" onClick={() => { try { openShippingLabelDialog(selectedRows); } catch (error) { setResult(readableError(error)); } }} disabled={selectedRows.length === 0}>
               <Download size={15} /> 下载勾选 ({selectedRows.length})
@@ -682,7 +747,7 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
                     <td>
                       <div className="toolbar">
                         {row.status === "awaiting_packaging" ? (
-                          <button className="primary-button compact-action" disabled={shippingPostingKey === key} onClick={() => shipOrder(row)}>
+                          <button className="primary-button compact-action" disabled={shippingPostingKey === key || bulkShipping} onClick={() => shipOrder(row)}>
                             {shippingPostingKey === key ? <RefreshCw size={14} className="spin-icon" /> : <PackageCheck size={14} />} 备货
                           </button>
                         ) : row.status === "delivering" ? (
@@ -738,6 +803,16 @@ export function OrdersPage({ shops, settings, onChanged, onNavigate }: Props) {
           <div className="field">
             <label>百度网盘 Cookie</label>
             <textarea rows={5} value={baiduCookie} onChange={(event) => setBaiduCookie(event.target.value)} placeholder="可选，下载货号素材时需要 BDUSS" />
+            <div className="toolbar">
+              <button
+                className="secondary-button"
+                disabled={savingBaiduCookie || baiduCookie.trim() === savedBaiduCookie}
+                onClick={persistBaiduCookie}
+              >
+                <Save size={15} /> {savingBaiduCookie ? "保存中" : "保存 Cookie"}
+              </button>
+              {baiduCookie.trim() !== savedBaiduCookie ? <span className="muted">有未保存修改</span> : savedBaiduCookie ? <span className="status-pill">已保存</span> : null}
+            </div>
           </div>
           <div className="field">
             <label>网盘搜索目录</label>

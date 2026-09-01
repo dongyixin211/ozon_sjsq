@@ -1,6 +1,6 @@
 [package]
 name = "ozon-sjsq"
-version = "0.3.61"
+version = "0.3.63"
 description = "Ozon single-machine seller workbench"
 authors = ["Codex"]
 edition = "2021"

@@ -112,6 +112,29 @@ impl CloudListingImageUploader {
     }
 }
 
+pub(crate) async fn upload_compressed_images(
+    uploader: &CloudListingImageUploader,
+    images: &[PathBuf],
+    upload_temp_root: &Path,
+    offer_id: &str,
+) -> Result<Vec<String>> {
+    let mut image_urls = Vec::with_capacity(images.len());
+    for image in images {
+        let compressed_path = media::create_compressed_upload_copy(image, upload_temp_root)?;
+        let compressed_filename = compressed_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("image_compressed.jpg")
+            .to_string();
+        let upload_result = uploader
+            .upload_file(&compressed_path, offer_id, &compressed_filename)
+            .await;
+        let _ = tokio::fs::remove_file(&compressed_path).await;
+        image_urls.push(upload_result?);
+    }
+    Ok(image_urls)
+}
+
 fn cloud_upload_error_message(status: reqwest::StatusCode, body: &str) -> String {
     let parsed = serde_json::from_str::<Value>(body).ok();
     let code = parsed

@@ -1,7 +1,8 @@
 use crate::core::batch::RuntimeShopConfig;
 use crate::core::jobs::JobRegistry;
 use crate::core::models::{
-    JobKind, JobStatus, ListingMaintenanceActionConfig, ListingMaintenanceRequest, OzonProductRow,
+    JobKind, JobStatus, ListingMaintenanceActionConfig, ListingMaintenanceRequest,
+    OzonProductRow,
 };
 use crate::core::ozon::{extract_items, OzonSellerClient};
 use anyhow::Result;
@@ -391,14 +392,15 @@ async fn protect_configured_activities(
             };
             let recovery_decision = activity_recovery_decision(
                 action_price_value(&product),
-                &config.action_price,
+                &action_price_for_product(&product, cached_product, config),
                 None,
             );
             if matches!(recovery_decision, ActivityRecoveryDecision::Keep) {
                 continue;
             }
 
-            let payload = build_action_payload(&product, config, product_id)?;
+            let action_price = action_price_for_product(&product, cached_product, config);
+            let payload = build_action_payload(&product, config, product_id, &action_price)?;
             match client
                 .activate_action_products(action_id, vec![payload])
                 .await
@@ -408,7 +410,7 @@ async fn protect_configured_activities(
                         client,
                         action_id,
                         product_id,
-                        &config.action_price,
+                        &action_price,
                     )
                     .await
                     .unwrap_or(false);
@@ -419,7 +421,7 @@ async fn protect_configured_activities(
                             "info",
                             &format!(
                                 "{shop_name} 活动 {action_id} 商品 {product_label} 活动价已恢复为 {}。",
-                                config.action_price
+                                action_price
                             ),
                         );
                     } else {
@@ -428,7 +430,7 @@ async fn protect_configured_activities(
                             "warn",
                             &format!(
                                 "{shop_name} 活动 {action_id} 商品 {product_label} 活动价恢复失败，目标价格为 {}，将取消该商品活动。",
-                                config.action_price
+                                action_price
                             ),
                         );
                         match client
@@ -459,7 +461,7 @@ async fn protect_configured_activities(
                 Err(error) => {
                     let decision = activity_recovery_decision(
                         action_price_value(&product),
-                        &config.action_price,
+                        &action_price,
                         Some(false),
                     );
                     if decision != ActivityRecoveryDecision::DeactivateProduct {
@@ -667,7 +669,13 @@ async fn add_action_candidates_by_category(
             }
             matched_category += 1;
             payloads.push(
-                build_action_payload(candidate, &config, product_id).map_err(|error| {
+                build_action_payload(
+                    candidate,
+                    &config,
+                    product_id,
+                    &action_price_for_product(candidate, product, &config),
+                )
+                .map_err(|error| {
                     anyhow::anyhow!("商品 {product_id} 活动参数构造失败：{error:#}")
                 })?,
             );
@@ -755,8 +763,9 @@ fn build_action_payload(
     candidate: &Value,
     config: &ListingMaintenanceActionConfig,
     product_id: i64,
+    action_price: &str,
 ) -> Result<Value> {
-    let action_price = config.action_price.trim().to_string();
+    let action_price = action_price.trim().to_string();
     let discount = candidate
         .get("discount")
         .and_then(value_as_i64)
@@ -782,6 +791,27 @@ fn build_action_payload(
         object.insert("discount".into(), json!(discount));
     }
     Ok(payload)
+}
+
+
+fn action_price_for_product(
+    candidate: &Value,
+    cached_product: Option<&OzonProductRow>,
+    config: &ListingMaintenanceActionConfig,
+) -> String {
+    let offer_id = action_offer_id(candidate)
+        .or_else(|| cached_product.map(|product| product.offer_id.trim().to_string()));
+    offer_id
+        .as_deref()
+        .and_then(|offer_id| {
+            config
+                .price_overrides
+                .iter()
+                .find(|override_price| override_price.offer_id.trim() == offer_id)
+                .map(|override_price| override_price.action_price.trim().to_string())
+        })
+        .filter(|price| !price.is_empty())
+        .unwrap_or_else(|| config.action_price.trim().to_string())
 }
 
 fn candidate_matches_category(
@@ -1032,6 +1062,7 @@ fn discount_percent(base_price: Option<&str>, action_price: &str) -> Option<i64>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::models::ListingMaintenancePriceOverride;
     use serde_json::json;
 
     fn product_row(
@@ -1090,6 +1121,28 @@ mod tests {
         ];
         assert!(!action_product_matches_price(&products, 4433818745, "26"));
         assert!(action_product_matches_price(&products, 4433822655, "26"));
+    }
+
+    #[test]
+    fn action_price_for_product_uses_offer_override_and_default_fallback() {
+        let config = ListingMaintenanceActionConfig {
+            category_id: 1,
+            category_name: None,
+            action_id: 2,
+            action_title: None,
+            action_price: "100".to_string(),
+            action_stock: 10,
+            unit_cost: None,
+            price_overrides: vec![
+                ListingMaintenancePriceOverride {
+                    offer_id: "SKU-1".to_string(),
+                    action_price: "89".to_string(),
+                },
+            ],
+        };
+
+        assert_eq!(action_price_for_product(&json!({"offer_id": "SKU-1"}), None, &config), "89");
+        assert_eq!(action_price_for_product(&json!({"offer_id": "SKU-2"}), None, &config), "100");
     }
     #[test]
     fn activity_price_comparison_normalizes_decimal_strings() {
@@ -1151,6 +1204,7 @@ mod tests {
                 action_price: "800".into(),
                 action_stock: 1,
                 unit_cost: None,
+                price_overrides: Vec::new(),
             },
             ListingMaintenanceActionConfig {
                 category_id: 2,
@@ -1160,6 +1214,7 @@ mod tests {
                 action_price: "801".into(),
                 action_stock: 1,
                 unit_cost: None,
+                price_overrides: Vec::new(),
             },
             ListingMaintenanceActionConfig {
                 category_id: 3,
@@ -1169,6 +1224,7 @@ mod tests {
                 action_price: "800".into(),
                 action_stock: 1,
                 unit_cost: None,
+                price_overrides: Vec::new(),
             },
         ];
 
@@ -1202,9 +1258,10 @@ mod tests {
             action_price: "800".into(),
             action_stock: 50,
             unit_cost: None,
+            price_overrides: Vec::new(),
         };
 
-        let payload = build_action_payload(&candidate, &config, 123).unwrap();
+        let payload = build_action_payload(&candidate, &config, 123, &config.action_price).unwrap();
 
         assert_eq!(payload["product_id"], 123);
         assert_eq!(payload["action_price"], "800");

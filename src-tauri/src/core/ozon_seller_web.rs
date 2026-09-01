@@ -300,7 +300,7 @@ impl ChromeFetchSession {
                 json!({ "url": format!("{SELLER_BASE}/app/dashboard/main") }),
             )
             .await
-            .context("Failed to open Ozon cookie validation page")?;
+            .context("打开 Ozon Cookie 验证页面失败")?;
         sleep(Duration::from_secs(4)).await;
         let data = self
             .cdp
@@ -312,10 +312,10 @@ impl ChromeFetchSession {
                 }),
             )
             .await
-            .context("Failed to read Ozon cookie validation page")?;
+            .context("读取 Ozon Cookie 验证页面失败")?;
         let value = data
             .pointer("/result/value")
-            .context("Ozon cookie validation returned no result")?;
+            .context("Ozon Cookie 验证页面没有返回结果")?;
         let url = value.get("url").and_then(Value::as_str).unwrap_or_default();
         let text = value
             .get("text")
@@ -397,7 +397,7 @@ struct ChromeProcess {
 impl ChromeProcess {
     fn launch() -> Result<Self> {
         let chrome_path = find_chrome_binary()
-            .context("找不到 Chrome。请安装 Google Chrome，或用 OZON_CHROME_PATH 指定浏览器路径")?;
+            .context("找不到可用的 Chrome 或 Edge。请安装 Google Chrome/Microsoft Edge，或用 OZON_CHROME_PATH 指定浏览器路径")?;
         let profile_dir =
             std::env::temp_dir().join(format!("ozon-sjsq-chrome-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&profile_dir)

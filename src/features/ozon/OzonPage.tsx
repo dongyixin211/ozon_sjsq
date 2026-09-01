@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from 'react';
 import type { AppSettings, CategoryOption, FollowAutomationRequest, JobSummary, ListingMaintenanceActionConfig, ListingMaintenanceRequest, OrderPostingRow, OzonProductRow, PreflightIssue, ProductAnalyticsRow, Shop, ShopDraft, TemplateSummary, WarehouseOption } from "@shared/types";
+import { parsePriceOverrides } from "./listingMaintenance";
 import { api, type OzonCookieSubjectStatus } from "../../lib/api";
 import { PathInput } from "../../lib/PathInput";
 import { LongOutput } from "../../lib/LongOutput";
@@ -409,6 +410,7 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
   const [maintenanceActionPrice, setMaintenanceActionPrice] = useState(savedUpdateDraft.maintenanceActionPrice ?? "");
   const [maintenanceActionStock, setMaintenanceActionStock] = useState(savedUpdateDraft.maintenanceActionStock ?? 50);
   const [maintenanceActionCost, setMaintenanceActionCost] = useState("");
+  const [maintenanceActionPriceOverrides, setMaintenanceActionPriceOverrides] = useState("");
   const [maintenanceCategorySearch, setMaintenanceCategorySearch] = useState("");
   const autoLoadedShopDataRef = useRef(new Set<string>());
   const [categories, setCategories] = useState<CategoryOption[]>([]);
@@ -1286,6 +1288,8 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
     if (!maintenanceActionPrice.trim()) throw new Error("请填写活动价格");
      const parsedCost = maintenanceActionCost.trim() ? Number(maintenanceActionCost) : undefined;
      if (parsedCost !== undefined && (!Number.isFinite(parsedCost) || parsedCost < 0)) throw new Error("商品成本必须是大于等于 0 的数字");
+     const priceOverrides = parsePriceOverrides(maintenanceActionPriceOverrides);
+     if (parsedCost !== undefined && (!Number.isFinite(parsedCost) || parsedCost < 0)) throw new Error("商品成本必须是大于等于 0 的数字");
     const config: ListingMaintenanceActionConfig = {
       categoryId: category.descriptionCategoryId,
       categoryName: category.name,
@@ -1294,6 +1298,7 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
       actionPrice: maintenanceActionPrice.trim(),
       actionStock: maintenanceActionStock || 50,
        unitCost: parsedCost,
+       priceOverrides,
     };
     setMaintenanceActionConfigs((current) => [
       ...current.filter((item) => !(item.categoryId === config.categoryId && item.actionId === config.actionId)),
@@ -1302,6 +1307,7 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
     setMaintenanceAutoAction(true);
     setMaintenanceActionPrice("");
      setMaintenanceActionCost("");
+     setMaintenanceActionPriceOverrides("");
   };
 
   const removeMaintenanceActionConfig = (categoryId: number, actionId: number) => {
@@ -2183,7 +2189,7 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
                 <input value={baiduSearchDir} onChange={(event) => setBaiduSearchDir(event.target.value)} placeholder="/" />
               </div>
             </div>
-            <div className="check-grid compact-checks">
+            <div className="check-grid compact-checks maintenance-settings-grid">
               <label className="check-card">
                 <input type="checkbox" checked={downloadMaterials} onChange={(event) => setDownloadMaterials(event.target.checked)} />
                 下载货号素材
@@ -2277,6 +2283,8 @@ export function OzonPage({ shops, jobs = [], settings, homeRequest = 0, onChange
           setActionStock={setMaintenanceActionStock}
            actionCost={maintenanceActionCost}
            setActionCost={setMaintenanceActionCost}
+          actionPriceOverrides={maintenanceActionPriceOverrides}
+          setActionPriceOverrides={setMaintenanceActionPriceOverrides}
           actionConfigs={maintenanceActionConfigs}
           addActionConfig={() => run(async () => addMaintenanceActionConfig())}
           removeActionConfig={removeMaintenanceActionConfig}
@@ -3105,8 +3113,10 @@ function ListingMaintenancePanel(props: {
   setActionPrice: (value: string) => void;
   actionStock: number;
   setActionStock: (value: number) => void;
-   actionCost: string;
-   setActionCost: (value: string) => void;
+  actionCost: string;
+  setActionCost: (value: string) => void;
+  actionPriceOverrides: string;
+  setActionPriceOverrides: (value: string) => void;
   actionConfigs: ListingMaintenanceActionConfig[];
   addActionConfig: () => void;
   removeActionConfig: (categoryId: number, actionId: number) => void;
@@ -3123,8 +3133,8 @@ function ListingMaintenancePanel(props: {
     ))
     : props.categories;
   return (
-    <section className="panel">
-      <div className="panel-header">
+    <section className="panel maintenance-panel">
+      <div className="panel-header maintenance-section-header">
         <div>
           <h2>上架后自动运维</h2>
           <p className="muted">自动上架只提交商品到 Ozon；库存、条码和活动在这里按店铺配置，每 2 小时独立检查并处理，单轮完成后自动结束。</p>
@@ -3175,8 +3185,8 @@ function ListingMaintenancePanel(props: {
           </div>
         </div>
       </div>
-      <div className="panel-subsection">
-        <div className="section-title">
+      <div className="panel-subsection maintenance-rule-panel">
+        <div className="section-title maintenance-section-header">
           <span className="step-dot">A</span>
           <div>
             <h3>类目活动规则</h3>
@@ -3216,6 +3226,10 @@ function ListingMaintenancePanel(props: {
             <label>活动价格</label>
             <input value={props.actionPrice} onChange={(event) => props.setActionPrice(event.target.value)} />
           </div>
+          <div className="field field-span-2">
+            <label>变体固定活动价</label>
+            <textarea value={props.actionPriceOverrides} onChange={(event) => props.setActionPriceOverrides(event.target.value)} placeholder="每行一个：货号=固定活动价；未填写的使用类目默认价" rows={3} />
+          </div>
           <div className="field">
             <label>商品成本</label>
             <input type="number" min={0} step="0.01" value={props.actionCost} onChange={(event) => props.setActionCost(event.target.value)} placeholder="店铺该类目默认成本" />
@@ -3231,20 +3245,21 @@ function ListingMaintenancePanel(props: {
         </div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>类目</th><th>活动</th><th>活动价格</th><th>商品成本</th><th>活动库存</th><th>操作</th></tr></thead>
+            <thead><tr><th>类目</th><th>活动</th><th>默认固定价</th><th>变体固定价</th><th>商品成本</th><th>活动库存</th><th>操作</th></tr></thead>
             <tbody>
               {props.actionConfigs.map((config) => (
                 <tr key={`${config.categoryId}:${config.actionId}`}>
                   <td>{config.categoryName || config.categoryId}</td>
                   <td>{config.actionTitle || config.actionId}</td>
                   <td>{config.actionPrice}</td>
+                  <td>{config.priceOverrides?.length ? config.priceOverrides.length + " 个货号" : "跟随默认价"}</td>
                   <td>{config.unitCost ?? "未设置"}</td>
                   <td>{config.actionStock}</td>
                   <td><button className="secondary-button" onClick={() => props.removeActionConfig(config.categoryId, config.actionId)}>删除</button></td>
                 </tr>
               ))}
               {props.actionConfigs.length === 0 ? (
-                <tr><td colSpan={6} className="muted">还没有配置类目活动规则。</td></tr>
+                <tr><td colSpan={7} className="muted">还没有配置类目活动规则。</td></tr>
               ) : null}
             </tbody>
           </table>
@@ -3409,6 +3424,7 @@ function FollowSyncPanel(props: {
             <label>统一活动价</label>
             <input value={props.actionPrice} onChange={(event) => props.setActionPrice(event.target.value)} placeholder="可留空，优先使用活动建议价" />
           </div>
+
           <div className="field">
             <label>活动库存</label>
             <input type="number" min={1} value={props.actionStock} onChange={(event) => props.setActionStock(Number(event.target.value))} />

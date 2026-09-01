@@ -1,0 +1,749 @@
+﻿{
+    "items":  [
+                  {
+                      "id":  6167413519,
+                      "name":  "Ð¡ÐºÐ°ÑÐµÑÑÑ 100x150 ÑÐ¼ Ð¿Ð¾Ð»Ð¸ÑÑÑÐµÑ Ð¿ÑÑÐ½Ð¾Ð·Ð°ÑÐ¸ÑÐ½Ð°Ñ Ð¿ÑÐ¾Ð¿Ð¸ÑÐºÐ° Ð±ÐµÐ»ÑÐ¹",
+                      "offer_id":  "123",
+                      "is_archived":  false,
+                      "is_autoarchived":  false,
+                      "barcodes":  [
+                                       "OZN5648230542"
+                                   ],
+                      "description_category_id":  17028730,
+                      "type_id":  92692,
+                      "created_at":  "2026-08-30T11:50:32.403806Z",
+                      "images":  [
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-q/14485371110.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-1/14485369105.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-c/14485370808.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-8/14485370084.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-v/14485370035.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-b/14485370879.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-m/14485367974.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-a/14485367746.jpg"
+                                 ],
+                      "currency_code":  "CNY",
+                      "min_price":  "",
+                      "old_price":  "",
+                      "price":  "50.00",
+                      "sources":  [
+                                      {
+                                          "sku":  5648230542,
+                                          "source":  "sds",
+                                          "created_at":  "2026-08-30T11:52:15.687638Z",
+                                          "shipment_type":  "SHIPMENT_TYPE_GENERAL",
+                                          "quant_code":  ""
+                                      }
+                                  ],
+                      "model_info":  {
+                                         "model_id":  6265567797,
+                                         "count":  5
+                                     },
+                      "commissions":  [
+                                          {
+                                              "delivery_amount":  1.96,
+                                              "percent":  17,
+                                              "return_amount":  6.36,
+                                              "sale_schema":  "FBO",
+                                              "value":  8.5
+                                          },
+                                          {
+                                              "delivery_amount":  0,
+                                              "percent":  20,
+                                              "return_amount":  12.02,
+                                              "sale_schema":  "FBS",
+                                              "value":  10
+                                          },
+                                          {
+                                              "percent":  12,
+                                              "sale_schema":  "RFBS",
+                                              "value":  6
+                                          },
+                                          {
+                                              "percent":  11,
+                                              "sale_schema":  "FBP",
+                                              "value":  5.5
+                                          }
+                                      ],
+                      "is_prepayment_allowed":  true,
+                      "volume_weight":  0.1,
+                      "has_discounted_fbo_item":  false,
+                      "is_discounted":  false,
+                      "discounted_fbo_stocks":  0,
+                      "stocks":  {
+                                     "has_stock":  true,
+                                     "stocks":  [
+                                                    {
+                                                        "present":  50,
+                                                        "reserved":  0,
+                                                        "sku":  5648230542,
+                                                        "source":  "fbs"
+                                                    }
+                                                ]
+                                 },
+                      "errors":  [
+
+                                 ],
+                      "updated_at":  "2026-08-30T11:52:16.425041Z",
+                      "vat":  "0.00",
+                      "visibility_details":  {
+                                                 "has_price":  true,
+                                                 "has_stock":  true
+                                             },
+                      "price_indexes":  {
+                                            "color_index":  "COLOR_INDEX_WITHOUT_INDEX",
+                                            "external_index_data":  {
+                                                                        "minimal_price":  "",
+                                                                        "minimal_price_currency":  "",
+                                                                        "price_index_value":  0
+                                                                    },
+                                            "ozon_index_data":  {
+                                                                    "minimal_price":  "",
+                                                                    "minimal_price_currency":  "",
+                                                                    "price_index_value":  0
+                                                                },
+                                            "self_marketplaces_index_data":  {
+                                                                                 "minimal_price":  "",
+                                                                                 "minimal_price_currency":  "",
+                                                                                 "price_index_value":  0
+                                                                             }
+                                        },
+                      "images360":  [
+
+                                    ],
+                      "is_kgt":  false,
+                      "color_image":  [
+
+                                      ],
+                      "primary_image":  [
+                                            "https://ir-20.ozonstatic.cn/s3/multimedia-1-2/14485369142.jpg"
+                                        ],
+                      "statuses":  {
+                                       "status":  "price_sent",
+                                       "status_failed":  "",
+                                       "moderate_status":  "approved",
+                                       "validation_status":  "success",
+                                       "status_name":  "ÐÑÐ¾Ð´Ð°ÐµÑÑÑ",
+                                       "status_description":  "",
+                                       "is_created":  true,
+                                       "status_tooltip":  "",
+                                       "status_updated_at":  "2026-08-30T11:52:16.785562Z"
+                                   },
+                      "is_super":  false,
+                      "is_seasonal":  false,
+                      "promotions":  [
+                                         {
+                                             "is_enabled":  false,
+                                             "type":  "REVIEWS_PROMO"
+                                         }
+                                     ],
+                      "sku":  5648230542,
+                      "availabilities":  [
+                                             {
+                                                 "availability":  "AVAILABLE",
+                                                 "reasons":  [
+
+                                                             ],
+                                                 "sku":  5648230542,
+                                                 "source":  "sds"
+                                             }
+                                         ]
+                  },
+                  {
+                      "id":  6167413541,
+                      "name":  "Ð¡ÐºÐ°ÑÐµÑÑÑ 100x150 ÑÐ¼ Ð¿Ð¾Ð»Ð¸ÑÑÑÐµÑ Ð¿ÑÑÐ½Ð¾Ð·Ð°ÑÐ¸ÑÐ½Ð°Ñ Ð¿ÑÐ¾Ð¿Ð¸ÑÐºÐ° Ð±ÐµÐ»ÑÐ¹",
+                      "offer_id":  "12",
+                      "is_archived":  false,
+                      "is_autoarchived":  false,
+                      "barcodes":  [
+                                       "OZN5648228934"
+                                   ],
+                      "description_category_id":  17028730,
+                      "type_id":  92692,
+                      "created_at":  "2026-08-30T11:50:32.712499Z",
+                      "images":  [
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-q/14485371110.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-1/14485369105.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-c/14485370808.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-8/14485370084.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-v/14485370035.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-b/14485370879.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-m/14485367974.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-a/14485367746.jpg"
+                                 ],
+                      "currency_code":  "CNY",
+                      "min_price":  "",
+                      "old_price":  "",
+                      "price":  "50.00",
+                      "sources":  [
+                                      {
+                                          "sku":  5648228934,
+                                          "source":  "sds",
+                                          "created_at":  "2026-08-30T11:51:59.408207Z",
+                                          "shipment_type":  "SHIPMENT_TYPE_GENERAL",
+                                          "quant_code":  ""
+                                      }
+                                  ],
+                      "model_info":  {
+                                         "model_id":  6265567797,
+                                         "count":  5
+                                     },
+                      "commissions":  [
+                                          {
+                                              "delivery_amount":  1.96,
+                                              "percent":  17,
+                                              "return_amount":  6.36,
+                                              "sale_schema":  "FBO",
+                                              "value":  8.5
+                                          },
+                                          {
+                                              "delivery_amount":  0,
+                                              "percent":  20,
+                                              "return_amount":  12.02,
+                                              "sale_schema":  "FBS",
+                                              "value":  10
+                                          },
+                                          {
+                                              "percent":  12,
+                                              "sale_schema":  "RFBS",
+                                              "value":  6
+                                          },
+                                          {
+                                              "percent":  11,
+                                              "sale_schema":  "FBP",
+                                              "value":  5.5
+                                          }
+                                      ],
+                      "is_prepayment_allowed":  true,
+                      "volume_weight":  0.1,
+                      "has_discounted_fbo_item":  false,
+                      "is_discounted":  false,
+                      "discounted_fbo_stocks":  0,
+                      "stocks":  {
+                                     "has_stock":  true,
+                                     "stocks":  [
+                                                    {
+                                                        "present":  50,
+                                                        "reserved":  0,
+                                                        "sku":  5648228934,
+                                                        "source":  "fbs"
+                                                    }
+                                                ]
+                                 },
+                      "errors":  [
+
+                                 ],
+                      "updated_at":  "2026-08-30T11:52:01.024668Z",
+                      "vat":  "0.00",
+                      "visibility_details":  {
+                                                 "has_price":  true,
+                                                 "has_stock":  true
+                                             },
+                      "price_indexes":  {
+                                            "color_index":  "COLOR_INDEX_WITHOUT_INDEX",
+                                            "external_index_data":  {
+                                                                        "minimal_price":  "",
+                                                                        "minimal_price_currency":  "",
+                                                                        "price_index_value":  0
+                                                                    },
+                                            "ozon_index_data":  {
+                                                                    "minimal_price":  "",
+                                                                    "minimal_price_currency":  "RUB",
+                                                                    "price_index_value":  0
+                                                                },
+                                            "self_marketplaces_index_data":  {
+                                                                                 "minimal_price":  "",
+                                                                                 "minimal_price_currency":  "",
+                                                                                 "price_index_value":  0
+                                                                             }
+                                        },
+                      "images360":  [
+
+                                    ],
+                      "is_kgt":  false,
+                      "color_image":  [
+                                          "https://ir-20.ozonstatic.cn/s3/multimedia-1-2/14485369142.jpg"
+                                      ],
+                      "primary_image":  [
+                                            "https://ir-20.ozonstatic.cn/s3/multimedia-1-2/14485369142.jpg"
+                                        ],
+                      "statuses":  {
+                                       "status":  "price_sent",
+                                       "status_failed":  "",
+                                       "moderate_status":  "approved",
+                                       "validation_status":  "success",
+                                       "status_name":  "ÐÑÐ¾Ð´Ð°ÐµÑÑÑ",
+                                       "status_description":  "",
+                                       "is_created":  true,
+                                       "status_tooltip":  "",
+                                       "status_updated_at":  "2026-08-30T11:52:00.477918Z"
+                                   },
+                      "is_super":  false,
+                      "is_seasonal":  false,
+                      "promotions":  [
+                                         {
+                                             "is_enabled":  false,
+                                             "type":  "REVIEWS_PROMO"
+                                         }
+                                     ],
+                      "sku":  5648228934,
+                      "availabilities":  [
+                                             {
+                                                 "availability":  "AVAILABLE",
+                                                 "reasons":  [
+
+                                                             ],
+                                                 "sku":  5648228934,
+                                                 "source":  "sds"
+                                             }
+                                         ]
+                  },
+                  {
+                      "id":  6167413558,
+                      "name":  "Ð¡ÐºÐ°ÑÐµÑÑÑ 100x150 ÑÐ¼ Ð¿Ð¾Ð»Ð¸ÑÑÑÐµÑ Ð¿ÑÑÐ½Ð¾Ð·Ð°ÑÐ¸ÑÐ½Ð°Ñ Ð¿ÑÐ¾Ð¿Ð¸ÑÐºÐ° Ð±ÐµÐ»ÑÐ¹",
+                      "offer_id":  "12121",
+                      "is_archived":  false,
+                      "is_autoarchived":  false,
+                      "barcodes":  [
+                                       "OZN5648229249"
+                                   ],
+                      "description_category_id":  17028730,
+                      "type_id":  92692,
+                      "created_at":  "2026-08-30T11:50:32.910496Z",
+                      "images":  [
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-q/14485371110.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-1/14485369105.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-c/14485370808.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-8/14485370084.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-v/14485370035.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-b/14485370879.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-m/14485367974.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-a/14485367746.jpg"
+                                 ],
+                      "currency_code":  "CNY",
+                      "min_price":  "",
+                      "old_price":  "",
+                      "price":  "70.00",
+                      "sources":  [
+                                      {
+                                          "sku":  5648229249,
+                                          "source":  "sds",
+                                          "created_at":  "2026-08-30T11:52:03.558913Z",
+                                          "shipment_type":  "SHIPMENT_TYPE_GENERAL",
+                                          "quant_code":  ""
+                                      }
+                                  ],
+                      "model_info":  {
+                                         "model_id":  6265567797,
+                                         "count":  5
+                                     },
+                      "commissions":  [
+                                          {
+                                              "delivery_amount":  1.96,
+                                              "percent":  17,
+                                              "return_amount":  6.36,
+                                              "sale_schema":  "FBO",
+                                              "value":  11.9
+                                          },
+                                          {
+                                              "delivery_amount":  0,
+                                              "percent":  20,
+                                              "return_amount":  12.02,
+                                              "sale_schema":  "FBS",
+                                              "value":  14
+                                          },
+                                          {
+                                              "percent":  12,
+                                              "sale_schema":  "RFBS",
+                                              "value":  8.4
+                                          },
+                                          {
+                                              "percent":  11,
+                                              "sale_schema":  "FBP",
+                                              "value":  7.7
+                                          }
+                                      ],
+                      "is_prepayment_allowed":  true,
+                      "volume_weight":  0.1,
+                      "has_discounted_fbo_item":  false,
+                      "is_discounted":  false,
+                      "discounted_fbo_stocks":  0,
+                      "stocks":  {
+                                     "has_stock":  true,
+                                     "stocks":  [
+                                                    {
+                                                        "present":  50,
+                                                        "reserved":  0,
+                                                        "sku":  5648229249,
+                                                        "source":  "fbs"
+                                                    }
+                                                ]
+                                 },
+                      "errors":  [
+
+                                 ],
+                      "updated_at":  "2026-08-30T11:52:04.939724Z",
+                      "vat":  "0.00",
+                      "visibility_details":  {
+                                                 "has_price":  true,
+                                                 "has_stock":  true
+                                             },
+                      "price_indexes":  {
+                                            "color_index":  "COLOR_INDEX_WITHOUT_INDEX",
+                                            "external_index_data":  {
+                                                                        "minimal_price":  "",
+                                                                        "minimal_price_currency":  "",
+                                                                        "price_index_value":  0
+                                                                    },
+                                            "ozon_index_data":  {
+                                                                    "minimal_price":  "",
+                                                                    "minimal_price_currency":  "RUB",
+                                                                    "price_index_value":  0
+                                                                },
+                                            "self_marketplaces_index_data":  {
+                                                                                 "minimal_price":  "",
+                                                                                 "minimal_price_currency":  "",
+                                                                                 "price_index_value":  0
+                                                                             }
+                                        },
+                      "images360":  [
+
+                                    ],
+                      "is_kgt":  false,
+                      "color_image":  [
+                                          "https://ir-20.ozonstatic.cn/s3/multimedia-1-v/14485370035.jpg"
+                                      ],
+                      "primary_image":  [
+                                            "https://ir-20.ozonstatic.cn/s3/multimedia-1-2/14485369142.jpg"
+                                        ],
+                      "statuses":  {
+                                       "status":  "price_sent",
+                                       "status_failed":  "",
+                                       "moderate_status":  "approved",
+                                       "validation_status":  "success",
+                                       "status_name":  "ÐÑÐ¾Ð´Ð°ÐµÑÑÑ",
+                                       "status_description":  "",
+                                       "is_created":  true,
+                                       "status_tooltip":  "",
+                                       "status_updated_at":  "2026-08-30T11:52:04.554383Z"
+                                   },
+                      "is_super":  false,
+                      "is_seasonal":  false,
+                      "promotions":  [
+                                         {
+                                             "is_enabled":  false,
+                                             "type":  "REVIEWS_PROMO"
+                                         }
+                                     ],
+                      "sku":  5648229249,
+                      "availabilities":  [
+                                             {
+                                                 "availability":  "AVAILABLE",
+                                                 "reasons":  [
+
+                                                             ],
+                                                 "sku":  5648229249,
+                                                 "source":  "sds"
+                                             }
+                                         ]
+                  },
+                  {
+                      "id":  6167413566,
+                      "name":  "Ð¡ÐºÐ°ÑÐµÑÑÑ 100x150 ÑÐ¼ Ð¿Ð¾Ð»Ð¸ÑÑÑÐµÑ Ð¿ÑÑÐ½Ð¾Ð·Ð°ÑÐ¸ÑÐ½Ð°Ñ Ð¿ÑÐ¾Ð¿Ð¸ÑÐºÐ° Ð±ÐµÐ»ÑÐ¹",
+                      "offer_id":  "122222",
+                      "is_archived":  false,
+                      "is_autoarchived":  false,
+                      "barcodes":  [
+                                       "OZN5648229849"
+                                   ],
+                      "description_category_id":  17028730,
+                      "type_id":  92692,
+                      "created_at":  "2026-08-30T11:50:33.199267Z",
+                      "images":  [
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-q/14485371110.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-1/14485369105.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-c/14485370808.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-8/14485370084.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-v/14485370035.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-b/14485370879.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-m/14485367974.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-a/14485367746.jpg"
+                                 ],
+                      "currency_code":  "CNY",
+                      "min_price":  "",
+                      "old_price":  "",
+                      "price":  "60.00",
+                      "sources":  [
+                                      {
+                                          "sku":  5648229849,
+                                          "source":  "sds",
+                                          "created_at":  "2026-08-30T11:52:09.472520Z",
+                                          "shipment_type":  "SHIPMENT_TYPE_GENERAL",
+                                          "quant_code":  ""
+                                      }
+                                  ],
+                      "model_info":  {
+                                         "model_id":  6265567797,
+                                         "count":  5
+                                     },
+                      "commissions":  [
+                                          {
+                                              "delivery_amount":  1.96,
+                                              "percent":  17,
+                                              "return_amount":  6.36,
+                                              "sale_schema":  "FBO",
+                                              "value":  10.2
+                                          },
+                                          {
+                                              "delivery_amount":  0,
+                                              "percent":  20,
+                                              "return_amount":  12.02,
+                                              "sale_schema":  "FBS",
+                                              "value":  12
+                                          },
+                                          {
+                                              "percent":  12,
+                                              "sale_schema":  "RFBS",
+                                              "value":  7.2
+                                          },
+                                          {
+                                              "percent":  11,
+                                              "sale_schema":  "FBP",
+                                              "value":  6.6
+                                          }
+                                      ],
+                      "is_prepayment_allowed":  true,
+                      "volume_weight":  0.1,
+                      "has_discounted_fbo_item":  false,
+                      "is_discounted":  false,
+                      "discounted_fbo_stocks":  0,
+                      "stocks":  {
+                                     "has_stock":  true,
+                                     "stocks":  [
+                                                    {
+                                                        "present":  50,
+                                                        "reserved":  0,
+                                                        "sku":  5648229849,
+                                                        "source":  "fbs"
+                                                    }
+                                                ]
+                                 },
+                      "errors":  [
+
+                                 ],
+                      "updated_at":  "2026-08-30T11:52:11.945996Z",
+                      "vat":  "0.00",
+                      "visibility_details":  {
+                                                 "has_price":  true,
+                                                 "has_stock":  true
+                                             },
+                      "price_indexes":  {
+                                            "color_index":  "COLOR_INDEX_WITHOUT_INDEX",
+                                            "external_index_data":  {
+                                                                        "minimal_price":  "",
+                                                                        "minimal_price_currency":  "",
+                                                                        "price_index_value":  0
+                                                                    },
+                                            "ozon_index_data":  {
+                                                                    "minimal_price":  "",
+                                                                    "minimal_price_currency":  "",
+                                                                    "price_index_value":  0
+                                                                },
+                                            "self_marketplaces_index_data":  {
+                                                                                 "minimal_price":  "",
+                                                                                 "minimal_price_currency":  "",
+                                                                                 "price_index_value":  0
+                                                                             }
+                                        },
+                      "images360":  [
+
+                                    ],
+                      "is_kgt":  false,
+                      "color_image":  [
+                                          "https://ir-20.ozonstatic.cn/s3/multimedia-1-8/14485370084.jpg"
+                                      ],
+                      "primary_image":  [
+                                            "https://ir-20.ozonstatic.cn/s3/multimedia-1-2/14485369142.jpg"
+                                        ],
+                      "statuses":  {
+                                       "status":  "price_sent",
+                                       "status_failed":  "",
+                                       "moderate_status":  "approved",
+                                       "validation_status":  "success",
+                                       "status_name":  "ÐÑÐ¾Ð´Ð°ÐµÑÑÑ",
+                                       "status_description":  "",
+                                       "is_created":  true,
+                                       "status_tooltip":  "",
+                                       "status_updated_at":  "2026-08-30T11:52:10.447557Z"
+                                   },
+                      "is_super":  false,
+                      "is_seasonal":  false,
+                      "promotions":  [
+                                         {
+                                             "is_enabled":  false,
+                                             "type":  "REVIEWS_PROMO"
+                                         }
+                                     ],
+                      "sku":  5648229849,
+                      "availabilities":  [
+                                             {
+                                                 "availability":  "AVAILABLE",
+                                                 "reasons":  [
+
+                                                             ],
+                                                 "sku":  5648229849,
+                                                 "source":  "sds"
+                                             }
+                                         ]
+                  },
+                  {
+                      "id":  6167413542,
+                      "name":  "Ð¡ÐºÐ°ÑÐµÑÑÑ 100x150 ÑÐ¼ Ð¿Ð¾Ð»Ð¸ÑÑÑÐµÑ Ð¿ÑÑÐ½Ð¾Ð·Ð°ÑÐ¸ÑÐ½Ð°Ñ Ð¿ÑÐ¾Ð¿Ð¸ÑÐºÐ° Ð±ÐµÐ»ÑÐ¹",
+                      "offer_id":  "12111",
+                      "is_archived":  false,
+                      "is_autoarchived":  false,
+                      "barcodes":  [
+                                       "OZN5648230050"
+                                   ],
+                      "description_category_id":  17028730,
+                      "type_id":  92692,
+                      "created_at":  "2026-08-30T11:50:32.714206Z",
+                      "images":  [
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-q/14485371110.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-1/14485369105.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-c/14485370808.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-8/14485370084.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-v/14485370035.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-b/14485370879.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-m/14485367974.jpg",
+                                     "https://ir-20.ozonstatic.cn/s3/multimedia-1-a/14485367746.jpg"
+                                 ],
+                      "currency_code":  "CNY",
+                      "min_price":  "",
+                      "old_price":  "",
+                      "price":  "50.00",
+                      "sources":  [
+                                      {
+                                          "sku":  5648230050,
+                                          "source":  "sds",
+                                          "created_at":  "2026-08-30T11:52:10.597554Z",
+                                          "shipment_type":  "SHIPMENT_TYPE_GENERAL",
+                                          "quant_code":  ""
+                                      }
+                                  ],
+                      "model_info":  {
+                                         "model_id":  6265567797,
+                                         "count":  5
+                                     },
+                      "commissions":  [
+                                          {
+                                              "delivery_amount":  1.96,
+                                              "percent":  17,
+                                              "return_amount":  6.36,
+                                              "sale_schema":  "FBO",
+                                              "value":  8.5
+                                          },
+                                          {
+                                              "delivery_amount":  0,
+                                              "percent":  20,
+                                              "return_amount":  12.02,
+                                              "sale_schema":  "FBS",
+                                              "value":  10
+                                          },
+                                          {
+                                              "percent":  12,
+                                              "sale_schema":  "RFBS",
+                                              "value":  6
+                                          },
+                                          {
+                                              "percent":  11,
+                                              "sale_schema":  "FBP",
+                                              "value":  5.5
+                                          }
+                                      ],
+                      "is_prepayment_allowed":  true,
+                      "volume_weight":  0.1,
+                      "has_discounted_fbo_item":  false,
+                      "is_discounted":  false,
+                      "discounted_fbo_stocks":  0,
+                      "stocks":  {
+                                     "has_stock":  true,
+                                     "stocks":  [
+                                                    {
+                                                        "present":  50,
+                                                        "reserved":  0,
+                                                        "sku":  5648230050,
+                                                        "source":  "fbs"
+                                                    }
+                                                ]
+                                 },
+                      "errors":  [
+
+                                 ],
+                      "updated_at":  "2026-08-30T11:52:11.917728Z",
+                      "vat":  "0.00",
+                      "visibility_details":  {
+                                                 "has_price":  true,
+                                                 "has_stock":  true
+                                             },
+                      "price_indexes":  {
+                                            "color_index":  "COLOR_INDEX_WITHOUT_INDEX",
+                                            "external_index_data":  {
+                                                                        "minimal_price":  "",
+                                                                        "minimal_price_currency":  "",
+                                                                        "price_index_value":  0
+                                                                    },
+                                            "ozon_index_data":  {
+                                                                    "minimal_price":  "",
+                                                                    "minimal_price_currency":  "RUB",
+                                                                    "price_index_value":  0
+                                                                },
+                                            "self_marketplaces_index_data":  {
+                                                                                 "minimal_price":  "",
+                                                                                 "minimal_price_currency":  "",
+                                                                                 "price_index_value":  0
+                                                                             }
+                                        },
+                      "images360":  [
+
+                                    ],
+                      "is_kgt":  false,
+                      "color_image":  [
+                                          "https://ir-20.ozonstatic.cn/s3/multimedia-1-m/14485367974.jpg"
+                                      ],
+                      "primary_image":  [
+                                            "https://ir-20.ozonstatic.cn/s3/multimedia-1-2/14485369142.jpg"
+                                        ],
+                      "statuses":  {
+                                       "status":  "price_sent",
+                                       "status_failed":  "",
+                                       "moderate_status":  "approved",
+                                       "validation_status":  "success",
+                                       "status_name":  "ÐÑÐ¾Ð´Ð°ÐµÑÑÑ",
+                                       "status_description":  "",
+                                       "is_created":  true,
+                                       "status_tooltip":  "",
+                                       "status_updated_at":  "2026-08-30T11:52:11.488883Z"
+                                   },
+                      "is_super":  false,
+                      "is_seasonal":  false,
+                      "promotions":  [
+                                         {
+                                             "is_enabled":  false,
+                                             "type":  "REVIEWS_PROMO"
+                                         }
+                                     ],
+                      "sku":  5648230050,
+                      "availabilities":  [
+                                             {
+                                                 "availability":  "AVAILABLE",
+                                                 "reasons":  [
+
+                                                             ],
+                                                 "sku":  5648230050,
+                                                 "source":  "sds"
+                                             }
+                                         ]
+                  }
+              ]
+}

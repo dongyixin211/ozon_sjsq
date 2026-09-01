@@ -130,6 +130,24 @@ fn handle_stream(mut stream: TcpStream, app: tauri::AppHandle) -> std::io::Resul
             ),
         };
     }
+    if method == "GET" && path.starts_with("/browser-image?") {
+        let result = browser_image_response(path);
+        return match result {
+            Ok((content_type, bytes)) => write_inline_binary_response(
+                &mut stream,
+                200,
+                &content_type,
+                &bytes,
+                origin.as_deref(),
+            ),
+            Err(message) => write_json(
+                &mut stream,
+                400,
+                json!({ "ok": false, "message": message }),
+                origin.as_deref(),
+            ),
+        };
+    }
     if method == "POST" && path == "/browser-files" {
         let body = request
             .split_once("\r\n\r\n")
@@ -332,6 +350,34 @@ fn create_browser_output(app: &tauri::AppHandle, label: String) -> Result<Value,
     }))
 }
 
+fn browser_image_response(request_path: &str) -> Result<(String, Vec<u8>), String> {
+    let query = request_path
+        .split_once('?')
+        .map(|(_, query)| query)
+        .unwrap_or_default();
+    let requested_path = url::form_urlencoded::parse(query.as_bytes())
+        .find_map(|(key, value)| (key == "path").then(|| value.into_owned()))
+        .ok_or_else(|| "缺少本地图片路径".to_string())?;
+    let path = PathBuf::from(requested_path);
+    if !path.is_file() {
+        return Err("本地图片不存在".to_string());
+    }
+    let content_type = match path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        _ => return Err("仅支持预览 JPG、PNG、WEBP 或 BMP 图片".to_string()),
+    };
+    let bytes = std::fs::read(&path).map_err(|error| format!("读取本地图片失败：{error}"))?;
+    Ok((content_type.to_string(), bytes))
+}
 fn browser_download_response(
     app: &tauri::AppHandle,
     request_path: &str,
@@ -553,6 +599,30 @@ fn handle_command(app: tauri::AppHandle, input: AssistantCommandRequest) -> Resu
         "get_product_description" => to_value(tauri::async_runtime::block_on(
             commands::get_product_description(state, arg(&args, "shopId")?, arg(&args, "offerId")?),
         )),
+        "get_category_attributes" => to_value(tauri::async_runtime::block_on(
+            commands::get_category_attributes(
+                state,
+                arg(&args, "shopId")?,
+                arg(&args, "descriptionCategoryId")?,
+                arg(&args, "typeId")?,
+            ),
+        )),
+        "get_attribute_values" => to_value(tauri::async_runtime::block_on(
+            commands::get_attribute_values(
+                state,
+                arg(&args, "shopId")?,
+                arg(&args, "descriptionCategoryId")?,
+                arg(&args, "typeId")?,
+                arg(&args, "attributeId")?,
+            ),
+        )),
+        "update_product_attributes" => to_value(tauri::async_runtime::block_on(
+            commands::update_product_attributes(
+                state,
+                arg(&args, "shopId")?,
+                optional_arg(&args, "items")?.unwrap_or_default(),
+            ),
+        )),
         "get_product_stocks" => to_value(tauri::async_runtime::block_on(
             commands::get_product_stocks(
                 state,
@@ -641,6 +711,10 @@ fn handle_command(app: tauri::AppHandle, input: AssistantCommandRequest) -> Resu
         "start_batch_upload" => {
             to_value(commands::start_batch_upload(state, arg(&args, "request")?))
         }
+        "start_multi_variant_upload" => to_value(commands::start_multi_variant_upload(
+            state,
+            arg(&args, "request")?,
+        )),
         "start_auto_listing" => {
             to_value(commands::start_auto_listing(state, arg(&args, "request")?))
         }
@@ -680,6 +754,10 @@ fn handle_command(app: tauri::AppHandle, input: AssistantCommandRequest) -> Resu
             to_value(commands::preflight_materials(state, arg(&args, "request")?))
         }
         "preflight_batch_upload" => to_value(commands::preflight_batch_upload(
+            state,
+            arg(&args, "request")?,
+        )),
+        "preflight_multi_variant_upload" => to_value(commands::preflight_multi_variant_upload(
             state,
             arg(&args, "request")?,
         )),
@@ -908,6 +986,21 @@ fn write_response(
     stream.write_all(response.as_bytes())
 }
 
+fn write_inline_binary_response(
+    stream: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+    origin: Option<&str>,
+) -> std::io::Result<()> {
+    let origin = origin.unwrap_or("https://api.dyxtoolai.cn");
+    let header = format!(
+        "HTTP/1.1 {status} OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n",
+        body.len(),
+    );
+    stream.write_all(header.as_bytes())?;
+    stream.write_all(body)
+}
 fn write_binary_response(
     stream: &mut TcpStream,
     status: u16,
@@ -924,4 +1017,36 @@ fn write_binary_response(
     );
     stream.write_all(header.as_bytes())?;
     stream.write_all(body)
+}
+#[cfg(test)]
+mod tests {
+    use super::browser_image_response;
+
+    #[test]
+    fn browser_image_response_only_serves_supported_images() {
+        let root =
+            std::env::temp_dir().join(format!("ozon-browser-image-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let image = root.join("preview.jpg");
+        let text = root.join("secret.txt");
+        std::fs::write(&image, b"image-bytes").unwrap();
+        std::fs::write(&text, b"secret").unwrap();
+
+        let image_query = format!(
+            "/browser-image?path={}",
+            url::form_urlencoded::byte_serialize(image.to_string_lossy().as_bytes())
+                .collect::<String>()
+        );
+        let (content_type, bytes) = browser_image_response(&image_query).unwrap();
+        assert_eq!(content_type, "image/jpeg");
+        assert_eq!(bytes, b"image-bytes");
+
+        let text_query = format!(
+            "/browser-image?path={}",
+            url::form_urlencoded::byte_serialize(text.to_string_lossy().as_bytes())
+                .collect::<String>()
+        );
+        assert!(browser_image_response(&text_query).is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

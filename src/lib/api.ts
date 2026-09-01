@@ -19,6 +19,8 @@ import type {
   LocalMockupRenderResult,
   LocalSceneRequest,
   MaterialsRequest,
+  MultiVariantPreflightResult,
+  MultiVariantUploadRequest,
   OrderDocumentsRequest,
   OrderShippingLabelAssignment,
   OrderShippingLabelDownloadRequest,
@@ -173,6 +175,27 @@ export interface AutoListingSchedulerStatus {
   }>;
 }
 
+class LocalAssistantCommandError extends Error {}
+
+export function friendlyApiErrorMessage(message: string): string {
+  const trimmed = message.replace(/^Error:\s*/i, "").trim();
+  const ozonMatch = trimmed.match(/^Ozon HTTP (\d+):\s*([\s\S]*)$/i);
+  if (!ozonMatch) return trimmed || "操作失败，请稍后重试";
+  const status = Number(ozonMatch[1]);
+  const detail = ozonMatch[2].trim();
+  const lowered = detail.toLowerCase();
+  if (status === 404 && (lowered.includes("item not found") || lowered.includes('"code":5'))) {
+    return "Ozon 未找到该商品，请检查商品货号是否正确，并确认该商品属于当前选择的店铺";
+  }
+  if (status === 401 || status === 403 || lowered.includes("unauthorized") || lowered.includes("invalid api-key")) {
+    return "Ozon 店铺授权失败，请检查当前店铺的 Client-Id 和 Api-Key";
+  }
+  if (status === 429 || lowered.includes("too many requests")) {
+    return "Ozon 请求过于频繁，请稍后再试";
+  }
+  return `Ozon 服务请求失败（HTTP ${status}）：${detail || "未返回详细原因"}`;
+}
+
 async function call<T>(
   command: string,
   args?: Record<string, unknown>,
@@ -180,7 +203,11 @@ async function call<T>(
   options: CallOptions = {},
 ): Promise<T> {
   if (isTauri) {
-    return invoke<T>(command, args);
+    try {
+      return await invoke<T>(command, args);
+    } catch (error) {
+      throw new Error(friendlyApiErrorMessage(error instanceof Error ? error.message : String(error)));
+    }
   }
   return callLocalAssistant<T>(command, args, fallback, options);
 }
@@ -201,7 +228,7 @@ async function callLocalAssistant<T>(
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       const message = typeof data.message === "string" ? data.message : `本地助手执行失败：HTTP ${response.status}`;
-      throw new Error(message);
+      throw new LocalAssistantCommandError(message);
     }
     return data as T;
   } catch (error) {
@@ -209,7 +236,10 @@ async function callLocalAssistant<T>(
       return fallback();
     }
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`请先打开客户端本地助手，再在浏览器操作。${message}`);
+    if (error instanceof LocalAssistantCommandError) {
+      throw new Error(friendlyApiErrorMessage(message));
+    }
+    throw new Error(`请先打开客户端本地助手，再在浏览器操作。${friendlyApiErrorMessage(message)}`);
   }
 }
 
@@ -230,6 +260,8 @@ function withCloudAuthToken(command: string, args?: Record<string, unknown>) {
       || command === "preflight_materials"
       || command === "preflight_batch_upload"
       || command === "start_batch_upload"
+      || command === "preflight_multi_variant_upload"
+      || command === "start_multi_variant_upload"
       || command === "start_auto_listing"
       || command === "start_local_mockup_render"
       || command === "start_listing_image_repair"
@@ -314,6 +346,16 @@ export const api = {
       providerSecrets: { imageApiKeyStored: false, textApiKeyStored: false },
     })),
   saveSettings: (settings: AppSettings) => call<AppSettings>("save_settings", { settings }, () => settings),
+  saveBaiduCookie: async (cookie: string) => {
+    const snapshot = await call<AppSnapshot>("load_app_state", undefined, () => ({
+      settings: defaultSettings,
+      shops: [],
+      jobs: mockJobs,
+      providerSecrets: { imageApiKeyStored: false, textApiKeyStored: false },
+    }));
+    const settings = { ...snapshot.settings, baiduCookie: cookie.trim() };
+    return call<AppSettings>("save_settings", { settings }, () => settings);
+  },
   saveProviderSecrets: (settings: AppSettings, draft: ProviderSecretDraft) =>
     call<ProviderSecretStatus>("save_provider_secrets", { settings, draft }, () => ({
       imageApiKeyStored: Boolean(draft.imageApiKey),
@@ -455,6 +497,8 @@ export const api = {
     ),
   getProductAttributes: (shopId: string, offerIds: string[]) =>
     call<unknown>("get_product_attributes", { shopId, offerIds }, () => ({ result: [] })),
+  getCategoryAttributes: (shopId: string, descriptionCategoryId: number, typeId: number) =>
+    call<unknown>("get_category_attributes", { shopId, descriptionCategoryId, typeId }, () => ({ result: [] })),
   getProductDescription: (shopId: string, offerId: string) =>
     call<unknown>("get_product_description", { shopId, offerId }, () => ({ result: {} })),
   getProductStocks: (shopId: string, productIds: number[]) =>
@@ -557,6 +601,18 @@ export const api = {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     })),
+  preflightMultiVariantUpload: (request: MultiVariantUploadRequest) =>
+    call<MultiVariantPreflightResult>(
+      "preflight_multi_variant_upload",
+      { request: withPlatformUploadContext(request) },
+      () => ({ groups: [], issues: [{ level: "error", scope: "桌面客户端", message: "多变体上架需要打开桌面客户端" }] }),
+    ),
+  startMultiVariantUpload: (request: MultiVariantUploadRequest) =>
+    call<JobSummary>(
+      "start_multi_variant_upload",
+      { request: withPlatformUploadContext(request) },
+      () => { throw new Error("多变体上架需要打开桌面客户端"); },
+    ),
   startAutoListing: (request: AutoListingRequest) =>
     call<JobSummary>("start_auto_listing", { request }, () => ({
       id: crypto.randomUUID(),

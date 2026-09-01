@@ -8,6 +8,7 @@ export type JobKind =
   | "auto_listing"
   | "gallery_upload"
   | "batch_upload"
+  | "multi_variant_batch_upload"
   | "listing_image_repair"
   | "listed_update"
   | "follow_sync"
@@ -81,6 +82,12 @@ export interface ListingMaintenanceActionConfig {
   actionPrice: string;
   actionStock: number;
   unitCost?: number;
+  priceOverrides?: ListingMaintenancePriceOverride[];
+}
+
+export interface ListingMaintenancePriceOverride {
+  offerId: string;
+  actionPrice: string;
 }
 
 export interface AppSettings {
@@ -706,6 +713,68 @@ export interface BatchUploadRequest {
   autoActionId?: number;
   autoActionPrice?: string;
   autoActionStock?: number;
+}
+
+export type VariantPriceMode = "fixed" | "base_adjustment";
+
+export interface VariantDefinition {
+  order: number;
+  size: string;
+  length: string;
+  width: string;
+  weight: string;
+  priceValue: string;
+  primaryImageIndex: number;
+  colorImageIndex: number;
+}
+
+export interface VariantListingTemplatePayload {
+  sourceShopId: string;
+  categoryId: number;
+  typeId: number;
+  templateOfferId: string;
+  templateProductPayload: unknown;
+  mergeAttributeId: number;
+  mergeValuePrefix: string;
+  sizeAttributeId: number;
+  lengthAttributeId: number;
+  widthAttributeId: number;
+  baseTitleSizeText: string;
+  priceMode: VariantPriceMode;
+  variants: VariantDefinition[];
+}
+
+export interface MultiVariantPreviewVariant {
+  offerId: string;
+  title: string;
+  size: string;
+  price: string;
+  primaryImagePath: string;
+  colorImagePath?: string;
+}
+
+export interface MultiVariantPreflightGroup {
+  baseOfferId: string;
+  title: string;
+  imagePaths: string[];
+  variants: MultiVariantPreviewVariant[];
+  valid: boolean;
+  errors: string[];
+}
+
+export interface MultiVariantPreflightResult {
+  groups: MultiVariantPreflightGroup[];
+  issues: PreflightIssue[];
+}
+
+export interface MultiVariantUploadRequest {
+  cloudApiBaseUrl?: string;
+  cloudAuthToken?: string;
+  shopId: string;
+  excelPath: string;
+  imageRoot: string;
+  template: VariantListingTemplatePayload;
+  maxItems?: number;
 }
 
 export interface GalleryUploadSelection {

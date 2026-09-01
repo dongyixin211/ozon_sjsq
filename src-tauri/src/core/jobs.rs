@@ -389,6 +389,7 @@ fn job_kind_to_str(value: JobKind) -> &'static str {
         JobKind::AutoListing => "auto_listing",
         JobKind::GalleryUpload => "gallery_upload",
         JobKind::BatchUpload => "batch_upload",
+        JobKind::MultiVariantBatchUpload => "multi_variant_batch_upload",
         JobKind::ListingImageRepair => "listing_image_repair",
         JobKind::ListedUpdate => "listed_update",
         JobKind::FollowSync => "follow_sync",

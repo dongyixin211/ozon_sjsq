@@ -1598,12 +1598,20 @@
           <td>${formatDate(user.last_seen_at)}</td>
           <td>
             <div class="toolbar" style="margin-top:0">
-              ${user.deleted_at ? `<button class="secondary" data-restore-user-id="${escapeHtml(user.id)}">恢复用户</button>` : `<button class="danger" data-unbind-user-id="${escapeHtml(user.id)}">解绑设备</button><button class="danger" data-delete-user-id="${escapeHtml(user.id)}" ${roles.includes("admin") ? "disabled" : ""}>删除用户</button>`}
+              ${user.deleted_at ? `<button class="secondary" data-restore-user-id="${escapeHtml(user.id)}">恢复用户</button>` : `<button class="secondary" data-reset-password-user-id="${escapeHtml(user.id)}">重置密码</button><button class="danger" data-unbind-user-id="${escapeHtml(user.id)}">解绑设备</button><button class="danger" data-delete-user-id="${escapeHtml(user.id)}" ${roles.includes("admin") ? "disabled" : ""}>删除用户</button>`}
             </div>
           </td>`;
         tr.querySelector("[data-storage-user-id]").onclick = async () => {
           await updateUserStorageLimit(user);
         };
+        const resetButton = tr.querySelector("[data-reset-password-user-id]");
+        if (resetButton) {
+          resetButton.onclick = async () => {
+            if (!window.confirm("确定将该用户密码重置为 123456 吗？")) return;
+            await requestAdmin('/admin/users/' + encodeURIComponent(user.id) + '/reset-password', { method: "POST" });
+            setMessage("密码已重置为 123456，用户下次登录后可在会员订阅页修改");
+          };
+        }
         const unbindButton = tr.querySelector("[data-unbind-user-id]");
         if (unbindButton) {
           unbindButton.onclick = async () => {

@@ -1,4 +1,4 @@
-﻿export type PageKey =
+export type PageKey =
   | 'dashboard'
   | 'materialPortrait'
   | 'materialAiImage'
@@ -6,6 +6,7 @@
   | 'materialRename'
   | 'ozon'
   | 'autoListingPlans'
+  | 'multiVariantListing'
   | 'orders'
   | 'jobs'
   | 'imageUpload'
@@ -58,6 +59,7 @@ export const workspaceModules: readonly WorkspaceModule[] = [
     pages: [
       { key: 'ozon', label: '店铺管理' },
       { key: 'autoListingPlans', label: '自动上品方案' },
+      { key: 'multiVariantListing', label: '多变体上架' },
     ],
   },
   {

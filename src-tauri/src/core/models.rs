@@ -64,6 +64,13 @@ pub struct ShopDraft {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ListingMaintenancePriceOverride {
+    pub offer_id: String,
+    pub action_price: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ListingMaintenanceActionConfig {
     pub category_id: i64,
     pub category_name: Option<String>,
@@ -73,6 +80,8 @@ pub struct ListingMaintenanceActionConfig {
     pub action_stock: i64,
     #[serde(default)]
     pub unit_cost: Option<f64>,
+    #[serde(default)]
+    pub price_overrides: Vec<ListingMaintenancePriceOverride>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -238,6 +247,7 @@ pub enum JobKind {
     AutoListing,
     GalleryUpload,
     BatchUpload,
+    MultiVariantBatchUpload,
     ListingImageRepair,
     ListedUpdate,
     FollowSync,
@@ -321,6 +331,86 @@ pub struct BatchUploadRequest {
     pub auto_action_id: Option<i64>,
     pub auto_action_price: Option<String>,
     pub auto_action_stock: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum VariantPriceMode {
+    Fixed,
+    BaseAdjustment,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariantDefinition {
+    pub order: usize,
+    pub size: String,
+    pub length: String,
+    pub width: String,
+    #[serde(default)]
+    pub weight: String,
+    pub price_value: String,
+    pub primary_image_index: usize,
+    pub color_image_index: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariantListingTemplatePayload {
+    pub source_shop_id: String,
+    pub category_id: i64,
+    pub type_id: i64,
+    pub template_offer_id: String,
+    pub template_product_payload: Value,
+    pub merge_attribute_id: i64,
+    pub merge_value_prefix: String,
+    pub size_attribute_id: i64,
+    pub length_attribute_id: i64,
+    pub width_attribute_id: i64,
+    pub base_title_size_text: String,
+    pub price_mode: VariantPriceMode,
+    pub variants: Vec<VariantDefinition>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiVariantPreviewVariant {
+    pub offer_id: String,
+    pub title: String,
+    pub size: String,
+    pub price: String,
+    pub primary_image_path: String,
+    pub color_image_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiVariantPreflightGroup {
+    pub base_offer_id: String,
+    pub title: String,
+    pub image_paths: Vec<String>,
+    pub variants: Vec<MultiVariantPreviewVariant>,
+    pub valid: bool,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiVariantPreflightResult {
+    pub groups: Vec<MultiVariantPreflightGroup>,
+    pub issues: Vec<PreflightIssue>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiVariantUploadRequest {
+    pub cloud_api_base_url: Option<String>,
+    pub cloud_auth_token: Option<String>,
+    pub shop_id: String,
+    pub excel_path: String,
+    pub image_root: String,
+    pub template: VariantListingTemplatePayload,
+    pub max_items: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

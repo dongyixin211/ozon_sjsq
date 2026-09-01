@@ -26,6 +26,9 @@ export function LicensePage({ settings }: Props) {
   const [paymentHistory, setPaymentHistory] = useState<AlipayPaymentStatus[]>([]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const signedIn = Boolean(getCloudToken());
 
   const refreshPaymentHistory = async () => {
@@ -96,6 +99,18 @@ export function LicensePage({ settings }: Props) {
     catch (error) { setMessage(readableError(error)); } finally { setLoading(false); }
   };
 
+  const changePassword = async () => {
+    if (newPassword.length < 6) { setMessage("新密码至少需要 6 位"); return; }
+    if (newPassword !== confirmPassword) { setMessage("两次输入的新密码不一致"); return; }
+    setLoading(true); setMessage("");
+    try {
+      await client.changePassword({ currentPassword, newPassword });
+      setCurrentPassword(""); setNewPassword(""); setConfirmPassword("");
+      clearCloudToken(); setUser(null);
+      setMessage("密码修改成功，请使用新密码重新登录");
+    } catch (error) { setMessage(readableError(error)); } finally { setLoading(false); }
+  };
+
   return (
     <div className="content-grid membership-page">
       {message ? <section className={`panel membership-message ${isErrorMessage(message) ? "is-error" : ""}`}><span>{message}</span></section> : null}
@@ -103,10 +118,12 @@ export function LicensePage({ settings }: Props) {
         <div className="membership-hero"><div className="membership-eyebrow"><Sparkles size={15} /> Ozon SJSQ 会员服务</div><h2>登录后选择适合你的会员方案</h2><p>扫码支付自动开通会员，也可以继续使用兑换密钥。</p></div>
         <div className="tabs"><button className={authMode === "login" ? "tab active" : "tab"} onClick={() => setAuthMode("login")}>登录</button><button className={authMode === "register" ? "tab active" : "tab"} onClick={() => setAuthMode("register")}>注册</button></div>
         <div className="form-grid membership-auth-form"><div className="field"><label>手机号</label><input value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="username" /></div><div className="field"><label>密码</label><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" /></div></div>
+        {authMode === "login" ? <p className="muted">忘记密码请联系管理员重置，默认重置密码为 123456。</p> : null}
         <div className="toolbar membership-auth-actions"><button className="primary-button" disabled={loading} onClick={submitAuth}><LogIn size={15} /> {authMode === "login" ? "登录" : "注册并登录"}</button></div>
       </section> : <>
         <section className="panel membership-status-panel"><div className="panel-header"><div><div className="membership-eyebrow"><ShieldCheck size={15} /> 当前账户</div><h2>会员中心</h2></div><button className="secondary-button" onClick={() => { clearCloudToken(); setUser(null); setMessage("已退出账号。"); }}>退出登录</button></div><div className="membership-status-grid"><div><span>账号</span><strong>{user?.phone ?? "已登录"}</strong></div><div><span>当前方案</span><strong>{membershipLabel(user)}</strong></div><div><span>到期时间</span><strong>{user?.membershipExpiresAt ? formatDate(user.membershipExpiresAt) : "未开通"}</strong></div></div></section>
-        <section className="panel membership-plans-panel"><div className="panel-header membership-section-header"><div><div className="membership-eyebrow"><QrCode size={15} /> 扫码订阅</div><h2>选择会员方案</h2><p className="muted">支付成功后自动延长会员有效期，已有会员从当前到期时间顺延。</p></div><span className="membership-secure-badge"><ShieldCheck size={14} /> 安全支付</span></div><div className="membership-plan-grid">{plans.map((plan) => <PlanCard key={plan.code} plan={plan} loading={loading} active={paymentStatus?.plan === plan.code && paymentStatus.status === "pending"} onPay={startPayment} />)}</div>{paymentStatus ? <div className={`membership-payment-status ${paymentStatus.status === "paid" ? "is-paid" : ""}`}><div><Clock3 size={16} /><span>最近订单：{paymentStatus.planLabel} · ¥{paymentStatus.amount} · {paymentStatus.status === "paid" ? "已支付" : "等待支付"}</span></div>{paymentStatus.status !== "paid" ? <button className="secondary-button" disabled={loading} onClick={refreshPaymentStatus}><RefreshCw size={14} className={loading ? "spin-icon" : undefined} /> 刷新支付状态</button> : null}</div> : null}</section>
+                 <section className="panel membership-password-panel"><div className="panel-header"><div><div className="membership-eyebrow"><ShieldCheck size={15} /> 账号安全</div><h2>修改密码</h2></div></div><div className="form-grid"><div className="field"><label>当前密码</label><input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" /></div><div className="field"><label>新密码</label><input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" /></div><div className="field"><label>确认新密码</label><input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" /></div></div><div className="toolbar"><button className="primary-button" disabled={loading || !currentPassword || !newPassword || !confirmPassword} onClick={changePassword}>保存新密码</button></div><p className="muted">修改成功后需要重新登录；当前暂未接入短信找回密码。</p></section>
+<section className="panel membership-plans-panel"><div className="panel-header membership-section-header"><div><div className="membership-eyebrow"><QrCode size={15} /> 扫码订阅</div><h2>选择会员方案</h2><p className="muted">支付成功后自动延长会员有效期，已有会员从当前到期时间顺延。</p></div><span className="membership-secure-badge"><ShieldCheck size={14} /> 安全支付</span></div><div className="membership-plan-grid">{plans.map((plan) => <PlanCard key={plan.code} plan={plan} loading={loading} active={paymentStatus?.plan === plan.code && paymentStatus.status === "pending"} onPay={startPayment} />)}</div>{paymentStatus ? <div className={`membership-payment-status ${paymentStatus.status === "paid" ? "is-paid" : ""}`}><div><Clock3 size={16} /><span>最近订单：{paymentStatus.planLabel} · ¥{paymentStatus.amount} · {paymentStatus.status === "paid" ? "已支付" : "等待支付"}</span></div>{paymentStatus.status !== "paid" ? <button className="secondary-button" disabled={loading} onClick={refreshPaymentStatus}><RefreshCw size={14} className={loading ? "spin-icon" : undefined} /> 刷新支付状态</button> : null}</div> : null}</section>
         <section className="panel membership-tools-panel"><div className="membership-tool-block"><div className="membership-tool-heading"><KeyRound size={17} /><div><h3>兑换密钥</h3><p className="muted">已有授权密钥仍可正常兑换，和扫码支付互不冲突。</p></div></div><div className="license-redeem-row"><div className="field"><label>兑换密钥</label><input value={redeemKey} onChange={(event) => setRedeemKey(event.target.value)} placeholder="OSJ-..." /></div><button className="primary-button" disabled={loading} onClick={redeem}><KeyRound size={15} /> 兑换</button></div></div><div className="membership-tool-block"><div className="membership-tool-heading"><ExternalLink size={17} /><div><div className="membership-tool-title-row"><h3>充值记录</h3><button className="icon-button" type="button" disabled={loading} onClick={() => refreshPaymentHistory().catch((error) => setMessage(readableError(error)))} title="刷新充值记录" aria-label="刷新充值记录"><RefreshCw size={14} className={loading ? "spin-icon" : undefined} /></button></div><p className="muted">查看最近的 MPay 会员支付订单。</p></div></div><div className="membership-history-list">{paymentHistory.length ? paymentHistory.slice(0, 5).map((payment) => <div className="membership-history-item" key={payment.id}><span>{payment.planLabel}</span><strong>¥{payment.amount}</strong><em className={`payment-state ${payment.status}`}>{payment.status === "paid" ? "已支付" : payment.status === "pending" ? "待支付" : payment.status}</em><small>{formatDate(payment.paidAt ?? payment.createdAt)}</small></div>) : <p className="muted">暂无充值记录</p>}</div></div></section>
       </>}
       <section className="panel membership-security-note"><div className="status-row"><ShieldCheck size={18} className="ok-icon" /><strong>支付与账号安全</strong></div><p className="muted">支付成功由服务器回调确认后才会开通会员；兑换密钥功能继续保留。</p></section>

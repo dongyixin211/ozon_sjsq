@@ -46,6 +46,8 @@ export interface CloudClient {
   me: () => Promise<{ ok: boolean; user: CloudUser; features: string[] }>;
   login: (input: LoginInput) => Promise<AuthResult>;
   register: (input: RegisterInput) => Promise<AuthResult>;
+  changePassword: (input: { currentPassword: string; newPassword: string }) => Promise<{ ok: boolean }>;
+  adminResetUserPassword: (userId: string) => Promise<{ ok: boolean; reset: boolean }>;
   redeemLicense: (licenseKey: string) => Promise<{ ok: boolean; membership: { plan: string; planLabel: string; expiresAt: string } }>;
   getAlipayPlans: () => Promise<{ ok: boolean; plans: AlipayPlan[] }>;
   createAlipayPayment: (plan: MembershipPlanCode) => Promise<AlipayPaymentCreation>;
@@ -740,6 +742,7 @@ export function createCloudClient(baseUrl: string): CloudClient {
     me: () => request(normalizedBaseUrl, "/me", { auth: true }),
     login: (input) => request(normalizedBaseUrl, "/auth/login", { method: "POST", body: input }),
     register: (input) => request(normalizedBaseUrl, "/auth/register", { method: "POST", body: input }),
+    changePassword: (input) => request(normalizedBaseUrl, "/auth/change-password", { method: "POST", auth: true, body: input }),
     redeemLicense: (licenseKey) => request(normalizedBaseUrl, "/license/redeem", { method: "POST", auth: true, body: { licenseKey } }),
     getAlipayPlans: () => request(normalizedBaseUrl, "/payments/alipay/plans", { auth: true }),
     createAlipayPayment: (plan) => request(normalizedBaseUrl, "/payments/alipay/create", { method: "POST", auth: true, body: { plan } }),
@@ -788,6 +791,7 @@ export function createCloudClient(baseUrl: string): CloudClient {
       const suffix = params.toString();
       return request(normalizedBaseUrl, `/admin/users${suffix ? `?${suffix}` : ""}`, { auth: true, timeoutMs: 30_000 });
     },
+    adminResetUserPassword: (userId) => request(normalizedBaseUrl, `/admin/users/${encodeURIComponent(userId)}/reset-password`, { method: "POST", auth: true }),
     adminUpdateUserRole: (userId, role) => request(normalizedBaseUrl, `/admin/users/${encodeURIComponent(userId)}/role`, {
       method: "PUT",
       auth: true,

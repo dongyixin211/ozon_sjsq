@@ -261,6 +261,7 @@ export function AuthGate({ settings, children }: Props) {
               </div>
               
             </div>
+            {mode === "login" ? <p className="muted">忘记密码请联系管理员重置，默认重置密码为 123456。</p> : null}
             <button className="primary-button auth-submit" disabled={loading} onClick={submitAuth}>
               <LogIn size={16} /> {mode === "login" ? "登录软件" : "注册并登录"}
             </button>

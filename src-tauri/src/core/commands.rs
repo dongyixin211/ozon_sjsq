@@ -7,17 +7,18 @@ use crate::core::models::{
     FollowAutomationRequest, GalleryUploadRequest, GalleryUploadSelection, ImageRenameRequest,
     ImageRenameResult, ImportPreviewInput, JobKind, JobLog, JobSummary, ListedUpdateRequest,
     ListingImageRepairRequest, ListingMaintenanceRequest, LocalMockupRenderRequest,
-    LocalMockupRenderResult, LocalSceneRequest, MaterialsRequest, OrderDocumentsRequest,
-    OrderListRequest, OrderPostingRow, OrderShippingLabelAssignment,
-    OrderShippingLabelDownloadRequest, OzonProductRow, PreflightIssue, ProductAnalyticsRow,
-    ProviderSecretDraft, ProviderSecretStatus, Shop, ShopDraft, SkuFolderReport, SkuFolderRow,
-    StoredOrderQuery, TemplateDraft, TemplateSummary, WarehouseOption,
+    LocalMockupRenderResult, LocalSceneRequest, MaterialsRequest, MultiVariantPreflightResult,
+    MultiVariantUploadRequest, OrderDocumentsRequest, OrderListRequest, OrderPostingRow,
+    OrderShippingLabelAssignment, OrderShippingLabelDownloadRequest, OzonProductRow,
+    PreflightIssue, ProductAnalyticsRow, ProviderSecretDraft, ProviderSecretStatus, Shop,
+    ShopDraft, SkuFolderReport, SkuFolderRow, StoredOrderQuery, TemplateDraft, TemplateSummary,
+    WarehouseOption,
 };
 use crate::core::ozon::{OzonSellerClient, OzonUploadQuota};
 use crate::core::secrets;
 use crate::core::{
     ai, auto_listing, auto_listing_scheduler, batch, business, device, follow, gallery_upload,
-    listing_image_repair, listing_maintenance, local_mockup, media, order_docs,
+    listing_image_repair, listing_maintenance, local_mockup, media, order_docs, variant_listing,
 };
 use crate::AppState;
 use chrono::{Offset, TimeZone};
@@ -490,6 +491,45 @@ pub async fn get_product_description(
 }
 
 #[tauri::command]
+pub async fn get_category_attributes(
+    state: State<'_, AppState>,
+    shop_id: String,
+    description_category_id: i64,
+    type_id: i64,
+) -> Result<Value, String> {
+    ozon_client(&state, &shop_id)?
+        .category_attributes(description_category_id, type_id)
+        .await
+        .map_err(to_string)
+}
+
+#[tauri::command]
+pub async fn get_attribute_values(
+    state: State<'_, AppState>,
+    shop_id: String,
+    description_category_id: i64,
+    type_id: i64,
+    attribute_id: i64,
+) -> Result<Vec<Value>, String> {
+    ozon_client(&state, &shop_id)?
+        .attribute_values(description_category_id, type_id, attribute_id)
+        .await
+        .map_err(to_string)
+}
+
+#[tauri::command]
+pub async fn update_product_attributes(
+    state: State<'_, AppState>,
+    shop_id: String,
+    items: Vec<Value>,
+) -> Result<Value, String> {
+    ozon_client(&state, &shop_id)?
+        .update_product_attributes(items)
+        .await
+        .map_err(to_string)
+}
+
+#[tauri::command]
 pub async fn get_product_stocks(
     state: State<'_, AppState>,
     shop_id: String,
@@ -672,10 +712,7 @@ pub fn start_batch_upload(
             .map(|shop_id| {
                 let shop = db.get_shop(shop_id).map_err(to_string)?;
                 let ozon_api_key = db.shop_api_key(shop_id).map_err(to_string)?;
-                Ok(batch::RuntimeShopConfig {
-                    shop,
-                    ozon_api_key,
-                })
+                Ok(batch::RuntimeShopConfig { shop, ozon_api_key })
             })
             .collect::<Result<Vec<_>, String>>()?
     };
@@ -688,6 +725,83 @@ pub fn start_batch_upload(
     let job_id = job.id.clone();
     tauri::async_runtime::spawn(batch::run_batch_upload(jobs, job_id, request, shops));
     Ok(job)
+}
+
+#[tauri::command]
+pub fn preflight_multi_variant_upload(
+    state: State<'_, AppState>,
+    request: MultiVariantUploadRequest,
+) -> Result<MultiVariantPreflightResult, String> {
+    let shop = {
+        let db = state.db.lock().map_err(|_| {
+            "\u{6570}\u{636e}\u{5e93}\u{72b6}\u{6001}\u{9501}\u{5b9a}\u{5931}\u{8d25}".to_string()
+        })?;
+        let shop = db.get_shop(&request.shop_id).map_err(to_string)?;
+        db.shop_api_key(&request.shop_id).map_err(to_string)?;
+        shop
+    };
+    if shop.id != request.template.source_shop_id {
+        return Err("所选店铺与变体模板来源店铺不一致".into());
+    }
+
+    let mut report = variant_listing::preflight(&request).map_err(to_string)?;
+    if missing_platform_upload_context(&request) {
+        report.issues.push(PreflightIssue {
+            level: "error".into(),
+            scope: "\u{7edf}\u{4e00} OSS".into(),
+            message: "\u{8bf7}\u{5148}\u{767b}\u{5f55}\u{4e91}\u{7aef}\u{4f1a}\u{5458}\u{8d26}\u{53f7}\u{540e}\u{4f7f}\u{7528}\u{7edf}\u{4e00} OSS \u{4e0a}\u{67b6}".into(),
+            action_label: None,
+            action_target: None,
+        });
+    }
+    Ok(report)
+}
+
+#[tauri::command]
+pub fn start_multi_variant_upload(
+    state: State<'_, AppState>,
+    request: MultiVariantUploadRequest,
+) -> Result<JobSummary, String> {
+    let (shop, ozon_api_key) = {
+        let db = state.db.lock().map_err(|_| {
+            "\u{6570}\u{636e}\u{5e93}\u{72b6}\u{6001}\u{9501}\u{5b9a}\u{5931}\u{8d25}".to_string()
+        })?;
+        let shop = db.get_shop(&request.shop_id).map_err(to_string)?;
+        let ozon_api_key = db.shop_api_key(&request.shop_id).map_err(to_string)?;
+        (shop, ozon_api_key)
+    };
+
+    if missing_platform_upload_context(&request) {
+        return Err("\u{8bf7}\u{5148}\u{767b}\u{5f55}\u{4e91}\u{7aef}\u{4f1a}\u{5458}\u{8d26}\u{53f7}\u{540e}\u{4f7f}\u{7528}\u{7edf}\u{4e00} OSS \u{4e0a}\u{67b6}".into());
+    }
+
+    let runtime = batch::RuntimeShopConfig { shop, ozon_api_key };
+    let job = state.jobs.create_job(
+        JobKind::MultiVariantBatchUpload,
+        "\u{591a}\u{53d8}\u{4f53}\u{6279}\u{91cf}\u{4e0a}\u{67b6}".into(),
+        Some(request.excel_path.clone()),
+    );
+    let jobs = state.jobs.clone();
+    let job_id = job.id.clone();
+    tauri::async_runtime::spawn(variant_listing::run_multi_variant_upload(
+        jobs, job_id, request, runtime,
+    ));
+    Ok(job)
+}
+
+fn missing_platform_upload_context(request: &MultiVariantUploadRequest) -> bool {
+    request
+        .cloud_api_base_url
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .is_empty()
+        || request
+            .cloud_auth_token
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .is_empty()
 }
 
 #[tauri::command]
@@ -821,10 +935,7 @@ pub fn start_listing_image_repair(
             .map(|shop_id| {
                 let shop = db.get_shop(shop_id).map_err(to_string)?;
                 let ozon_api_key = db.shop_api_key(shop_id).map_err(to_string)?;
-                Ok(batch::RuntimeShopConfig {
-                    shop,
-                    ozon_api_key,
-                })
+                Ok(batch::RuntimeShopConfig { shop, ozon_api_key })
             })
             .collect::<Result<Vec<_>, String>>()?
     };
@@ -1140,11 +1251,7 @@ pub async fn preflight_listed_update(
         || request.update_images
         || request.update_video
         || request.update_rich_json;
-    let shops = shops_for_preflight(
-        &state,
-        std::slice::from_ref(&request.shop_id),
-        &mut issues,
-    )?;
+    let shops = shops_for_preflight(&state, std::slice::from_ref(&request.shop_id), &mut issues)?;
     if let Some(category) = request.category_update.as_ref() {
         if category.category_id <= 0 {
             issues.push(issue(
@@ -1245,8 +1352,8 @@ pub async fn preflight_listed_update(
                             ));
                         }
                     }
-            }
                 }
+            }
             Err(error) => issues.push(issue(
                 "error",
                 "Ozon",
@@ -2027,10 +2134,7 @@ pub fn start_listing_maintenance(
             ..request.clone()
         };
         (
-            batch::RuntimeShopConfig {
-                shop,
-                ozon_api_key,
-            },
+            batch::RuntimeShopConfig { shop, ozon_api_key },
             effective_request,
         )
     };
@@ -2713,18 +2817,16 @@ fn shops_for_preflight(
     let mut shops = Vec::new();
     for shop_id in shop_ids {
         match db.get_shop(shop_id) {
-            Ok(shop) => {
-                match db.shop_api_key(shop_id) {
-                    Ok(api_key) => shops.push((shop.clone(), api_key)),
-                    Err(error) => issues.push(issue(
-                        "error",
-                        &shop.name,
-                        &format!("Ozon API Key 未保存：{}", error),
-                        "去店铺管理",
-                        "ozon",
-                    )),
-                }
-                }
+            Ok(shop) => match db.shop_api_key(shop_id) {
+                Ok(api_key) => shops.push((shop.clone(), api_key)),
+                Err(error) => issues.push(issue(
+                    "error",
+                    &shop.name,
+                    &format!("Ozon API Key 未保存：{}", error),
+                    "去店铺管理",
+                    "ozon",
+                )),
+            },
             Err(error) => issues.push(issue(
                 "error",
                 "店铺",
@@ -2891,7 +2993,6 @@ fn check_excel_and_images(
         ));
     }
 }
-
 
 fn update_requires_full_excel(request: &ListedUpdateRequest) -> bool {
     request.update_title || request.update_description || request.update_rich_json

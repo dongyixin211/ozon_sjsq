@@ -314,6 +314,22 @@ impl OzonSellerClient {
         .await
     }
 
+    pub async fn category_attributes(
+        &self,
+        description_category_id: i64,
+        type_id: i64,
+    ) -> Result<Value> {
+        self.request_json(
+            "/v1/description-category/attribute",
+            json!({
+                "description_category_id": description_category_id,
+                "type_id": type_id,
+                "language": "ZH_HANS",
+            }),
+        )
+        .await
+    }
+
     pub async fn attribute_values(
         &self,
         description_category_id: i64,
@@ -1051,11 +1067,8 @@ impl OzonSellerClient {
         let package_products = products
             .iter()
             .map(|product| {
-                let product_id = product
-                    .get("product_id")
-                    .or_else(|| product.get("productId"))
-                    .and_then(value_as_i64)
-                    .context("Ozon 货件商品缺少 product_id，无法调用备货接口")?;
+                let product_id = order_posting_product_id(product)
+                    .context("Ozon 货件商品缺少 product_id/sku，无法调用备货接口")?;
                 let quantity = product_quantity(product);
                 if quantity <= 0 {
                     anyhow::bail!("Ozon 货件商品数量无效，无法调用备货接口");
@@ -1493,6 +1506,14 @@ fn order_posting_product(product: &Value) -> Option<OrderPostingProduct> {
             .map(str::to_string),
         image_url: product_image_url(product),
     })
+}
+
+fn order_posting_product_id(product: &Value) -> Option<i64> {
+    product
+        .get("product_id")
+        .or_else(|| product.get("productId"))
+        .or_else(|| product.get("sku"))
+        .and_then(value_as_i64)
 }
 
 fn product_quantity(product: &Value) -> i64 {
@@ -2107,10 +2128,12 @@ fn product_row(item: Value) -> OzonProductRow {
 
 fn humanize_ozon_error(text: &str) -> String {
     let lowered = text.to_lowercase();
-    if lowered.contains("invalid api-key") || lowered.contains("unauthorized") {
-        "鉴权失败，请检查 Client-Id 和 Api-Key".into()
+    if lowered.contains("item not found") || lowered.contains("\"code\":5") {
+        "Ozon 未找到该商品，请检查商品货号是否正确，并确认该商品属于当前选择的店铺".into()
+    } else if lowered.contains("invalid api-key") || lowered.contains("unauthorized") {
+        "Ozon 店铺授权失败，请检查当前店铺的 Client-Id 和 Api-Key".into()
     } else if lowered.contains("too many requests") || lowered.contains("rate") {
-        "请求过于频繁，触发 Ozon 限流".into()
+        "Ozon 请求过于频繁，请稍后再试".into()
     } else if lowered.contains("blockurl") || lowered.contains("incidentid") {
         "Ozon 风控拦截了请求，请稍后重试或在浏览器中确认账号状态".into()
     } else {
@@ -2163,6 +2186,14 @@ fn optional_reset_at(root: &Value, section: &str) -> Result<Option<String>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn humanizes_missing_item_error() {
+        assert_eq!(
+            humanize_ozon_error(r#"{"code":5,"message":"item not found"}"#),
+            "Ozon 未找到该商品，请检查商品货号是否正确，并确认该商品属于当前选择的店铺"
+        );
+    }
+
     use super::*;
     use serde_json::json;
 
@@ -2465,6 +2496,16 @@ mod tests {
 
         assert_eq!(postings[0]["posting_number"], "P1");
         assert_eq!(items[0]["posting_number"], "P2");
+    }
+
+    #[test]
+    fn resolves_rfbs_product_id_from_sku_when_product_id_is_missing() {
+        let product = json!({
+            "sku": "123456789",
+            "offer_id": "RFBS-SKU"
+        });
+
+        assert_eq!(order_posting_product_id(&product), Some(123456789));
     }
 
     #[test]

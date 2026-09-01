@@ -1,11 +1,11 @@
 {
-  "version": "0.3.61",
-  "notes": "所有商品图片上传统一使用平台 OSS，修复已上架商品更新图片和跟卖水印上传依赖店铺 OSS 配置的问题",
-  "pub_date": "2026-08-30T04:57:52.407Z",
+  "version": "0.3.63",
+  "notes": "新增多变体批量上架，支持变体模板、独立首图和颜色样本图，并优化订单批量备货",
+  "pub_date": "2026-08-31T01:23:37.893Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdW02Tk5zSWZ0SU81c2JjWHRkd1h1d2EyRHB1ZVNtYWQxaER3V21Pakh3V29tUE15cHorRy91NGxwc3RURVBqMXIvSzgySGlWSEpZdTVFRkY3YjhyRGo4dHJvcXh1REE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg4MDY1Nzk2CWZpbGU6T3pvbiBTSlNRXzAuMy42MV94NjQtc2V0dXAuZXhlCitFN3A1R01SR3VEbkFqRVQ5ZmVST1p2T3lubE9vZlA0WjVuS1VpMW13NjFTdUxRMnhMc1VXNVdsVGJVRzBHY1Q4RXdidUZoOThUTTFGeFB2QnZFcUNRPT0K",
-      "url": "https://ghfjscfw.oss-cn-hangzhou.aliyuncs.com/releases/windows/Ozon%20SJSQ_0.3.61_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdW02Tk5zSWZ0SU5OWk1ZakI0SkM2VmUyUVYwTllCQnFHcitRQkdyMS9OVGk3bXloNCtNKzdGaWE1Q205MGpvcDVJa2hCcGFiQWdKdFRoQm5sSWxSNnd4Sk9FRnZCQlFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg4MTM5MTY5CWZpbGU6T3pvbiBTSlNRXzAuMy42M194NjQtc2V0dXAuZXhlCktoN0sxUllSVWYyNW9pNDRKS01WcE1ubUY4bGVzUDBSOUcvRHZ6UU9SVk1CZVJSRDk1M3hyWlAvcGhWckRDcDl0bkNjSkJTWVdoZUlXUjc1UjVLdUN3PT0K",
+      "url": "https://ghfjscfw.oss-cn-hangzhou.aliyuncs.com/releases/windows/Ozon%20SJSQ_0.3.63_x64-setup.exe"
     }
   }
 }

@@ -133,6 +133,30 @@ pub fn validate_request(request: &OrderDocumentsRequest) -> Result<()> {
     Ok(())
 }
 
+fn cookie_validation_error(
+    status: ozon_seller_web::CookieValidationStatus,
+) -> Option<&'static str> {
+    match status {
+        ozon_seller_web::CookieValidationStatus::Invalid => Some(
+            "当前店铺的 Ozon Cookie 已失效。请打开对应主体的 Ozon 后台重新登录，并到“上架”页面重新同步 Cookie 后再下载订单",
+        ),
+        ozon_seller_web::CookieValidationStatus::Valid
+        | ozon_seller_web::CookieValidationStatus::Unknown => None,
+    }
+}
+
+fn cookie_validation_warning(
+    status: ozon_seller_web::CookieValidationStatus,
+) -> Option<&'static str> {
+    match status {
+        ozon_seller_web::CookieValidationStatus::Unknown => Some(
+            "暂时无法通过临时浏览器验证 Ozon Cookie，系统将继续尝试下载；如果 Cookie 已失效，后续会显示具体中文错误。",
+        ),
+        ozon_seller_web::CookieValidationStatus::Valid
+        | ozon_seller_web::CookieValidationStatus::Invalid => None,
+    }
+}
+
 async fn run_inner(
     jobs: &JobRegistry,
     job_id: &str,
@@ -152,14 +176,13 @@ async fn run_inner(
             .as_deref(),
         request.ozon_seller_cookie_path.as_deref(),
     )?;
-    match ozon_seller_web::validate_cookie(&seller_config.company_id, &seller_config.cookie).await {
-        ozon_seller_web::CookieValidationStatus::Valid => {}
-        ozon_seller_web::CookieValidationStatus::Invalid => {
-            anyhow::bail!("当前店铺的 Ozon Cookie 已失效。请打开对应主体的 Ozon 后台重新登录，并到“上架”页面重新同步 Cookie 后再下载订单")
-        }
-        ozon_seller_web::CookieValidationStatus::Unknown => {
-            anyhow::bail!("暂时无法验证当前店铺的 Ozon Cookie。请确认网络和 Chrome 可用，或到“上架”页面重新同步 Cookie 后再试")
-        }
+    let cookie_validation =
+        ozon_seller_web::validate_cookie(&seller_config.company_id, &seller_config.cookie).await;
+    if let Some(message) = cookie_validation_error(cookie_validation) {
+        anyhow::bail!(message);
+    }
+    if let Some(message) = cookie_validation_warning(cookie_validation) {
+        jobs.log(job_id, "warn", message);
     }
     let order_numbers = clean_order_numbers(&request.order_numbers);
     let output_root = PathBuf::from(request.output_root.trim());
@@ -618,6 +641,32 @@ mod tests {
     fn cleans_order_numbers_from_pasted_text() {
         let rows = clean_order_numbers(&[" 123-1,123-1 ".into(), "456； 789\n456".into()]);
         assert_eq!(rows, vec!["123-1", "456", "789"]);
+    }
+
+    #[test]
+    fn only_blocks_order_download_for_definitely_invalid_ozon_cookie() {
+        assert!(cookie_validation_error(ozon_seller_web::CookieValidationStatus::Valid).is_none());
+        assert!(
+            cookie_validation_error(ozon_seller_web::CookieValidationStatus::Unknown).is_none()
+        );
+        assert_eq!(
+            cookie_validation_error(ozon_seller_web::CookieValidationStatus::Invalid),
+            Some("当前店铺的 Ozon Cookie 已失效。请打开对应主体的 Ozon 后台重新登录，并到“上架”页面重新同步 Cookie 后再下载订单")
+        );
+    }
+
+    #[test]
+    fn warns_in_chinese_when_ozon_cookie_cannot_be_prevalidated() {
+        assert_eq!(
+            cookie_validation_warning(ozon_seller_web::CookieValidationStatus::Unknown),
+            Some("暂时无法通过临时浏览器验证 Ozon Cookie，系统将继续尝试下载；如果 Cookie 已失效，后续会显示具体中文错误。")
+        );
+        assert!(
+            cookie_validation_warning(ozon_seller_web::CookieValidationStatus::Valid).is_none()
+        );
+        assert!(
+            cookie_validation_warning(ozon_seller_web::CookieValidationStatus::Invalid).is_none()
+        );
     }
 
     #[test]

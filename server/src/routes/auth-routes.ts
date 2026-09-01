@@ -88,6 +88,21 @@ export async function authRoutes(app: FastifyInstance) {
     });
   });
 
+  app.post("/auth/change-password", { preHandler: requireAuth }, async (request) => {
+    const body = z.object({ currentPassword: z.string().min(6).max(100), newPassword: z.string().min(6).max(100) }).parse(request.body);
+    if (body.currentPassword === body.newPassword) throw new AppError(400, "PASSWORD_UNCHANGED", "新密码不能与当前密码相同");
+    const userId = request.currentUser!.id;
+    const result = await pool.query("SELECT password_hash FROM users WHERE id = $1", [userId]);
+    const row = result.rows[0];
+    if (!row || !(await bcrypt.compare(body.currentPassword, row.password_hash))) throw new AppError(400, "CURRENT_PASSWORD_INVALID", "当前密码不正确");
+    const passwordHash = await bcrypt.hash(body.newPassword, 12);
+    await withTransaction(async (client) => {
+      await client.query("UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2", [passwordHash, userId]);
+      await client.query("UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [userId]);
+    });
+    return { ok: true };
+  });
+
   app.get("/me", { preHandler: requireAuth }, async (request) => {
     const user = request.currentUser!;
     const features = await computeUserFeatures(user.id, user.roles);

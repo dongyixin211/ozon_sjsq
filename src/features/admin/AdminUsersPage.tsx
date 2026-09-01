@@ -66,6 +66,16 @@ export function AdminUsersPage({ settings }: Props) {
     }
   };
 
+  const handleResetPassword = async (user: AdminUserListItem) => {
+    if (!window.confirm(`确定将 ${user.phone} 的密码重置为 123456 吗？`)) return;
+    try {
+      await client.adminResetUserPassword(user.id);
+      setMessage("密码已重置为 123456");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
+  };
+
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
   return (
@@ -143,6 +153,7 @@ export function AdminUsersPage({ settings }: Props) {
                 <td style={{ padding: "8px" }}>{user.shop_count}</td>
                 <td style={{ padding: "8px" }}>{new Date(user.created_at).toLocaleDateString("zh-CN")}</td>
                 <td style={{ padding: "8px" }}>
+                  <button className="secondary-button" style={{ fontSize: "12px", padding: "2px 8px" }} onClick={() => handleResetPassword(user)}>重置密码</button>
                   <button className="secondary-button" style={{ fontSize: "12px", padding: "2px 8px" }} onClick={() => setSelectedUser(user)}>
                     <UserCog size={13} /> 权限
                   </button>
